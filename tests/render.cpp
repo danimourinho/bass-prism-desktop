@@ -243,7 +243,12 @@ struct Vst3Player : Player {
 
         void* lib = openLib(path);
         if (!lib) return false;
-#ifdef __linux__
+        // every VST3 has a "wake-up" call the host must make first; its name differs per system
+#if defined(_WIN32)
+        if (auto entry = (bool (*)())findSym(lib, "InitDll")) entry();
+#elif defined(__APPLE__)
+        if (auto entry = (bool (*)(void*))findSym(lib, "bundleEntry")) entry(nullptr);
+#else
         if (auto entry = (bool (*)(void*))findSym(lib, "ModuleEntry")) entry(lib);
 #endif
         auto getFactory = (v3_plugin_factory** (*)())findSym(lib, "GetPluginFactory");

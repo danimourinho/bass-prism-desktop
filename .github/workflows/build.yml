@@ -11,7 +11,7 @@ jobs:
   linux:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Build
@@ -20,7 +20,7 @@ jobs:
         run: make check TEST_LIBS=-ldl
       - name: Package
         run: sh scripts/package.sh linux
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Bass-Prism-Linux-x64
           path: dist/Bass-Prism-Linux-x64
@@ -31,7 +31,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - uses: msys2/setup-msys2@v2
@@ -45,13 +45,13 @@ jobs:
         run: make check TEST_FLAGS=-static
       - name: Package
         run: sh scripts/package.sh windows
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Bass-Prism-Windows-x64
           path: dist/Bass-Prism-Windows-x64
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       # one download for both Intel and Apple Silicon Macs
       CFLAGS: -arch x86_64 -arch arm64 -mmacosx-version-min=10.13
@@ -59,7 +59,7 @@ jobs:
       LDFLAGS: -arch x86_64 -arch arm64 -mmacosx-version-min=10.13
       NOOPT: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Build
@@ -68,7 +68,7 @@ jobs:
         run: make check
       - name: Package
         run: sh scripts/package.sh macos
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Bass-Prism-macOS
           path: dist/Bass-Prism-macOS
