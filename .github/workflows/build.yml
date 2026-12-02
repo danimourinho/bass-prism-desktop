@@ -102,3 +102,22 @@ jobs:
         with:
           name: Bass-Prism-macOS
           path: dist/Bass-Prism-macOS
+      - name: Make the installer (.pkg)
+        run: sh scripts/make-mac-installer.sh
+      - name: Test the installer (install, check, remove)
+        run: |
+          sudo installer -pkg dist/Bass-Prism-*.pkg -target /
+          for f in /Library/Audio/Plug-Ins/VST3/bass-prism.vst3/Contents/MacOS/bass-prism \
+                   /Library/Audio/Plug-Ins/CLAP/bass-prism.clap/Contents/MacOS/bass-prism; do
+              test -f "$f" || { echo "missing: $f"; exit 1; }
+              lipo "$f" -verify_arch x86_64 arm64
+              codesign --verify "$(dirname "$(dirname "$(dirname "$f")")")"
+              echo "installed OK: $f"
+          done
+          sudo rm -rf /Library/Audio/Plug-Ins/VST3/bass-prism.vst3 /Library/Audio/Plug-Ins/CLAP/bass-prism.clap
+          sudo pkgutil --forget com.hlg-audio-labs.bass-prism.vst3
+          sudo pkgutil --forget com.hlg-audio-labs.bass-prism.clap
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Bass-Prism-macOS-Installer
+          path: dist/Bass-Prism-*.pkg

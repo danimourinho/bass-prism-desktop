@@ -58,7 +58,15 @@ Open the **Actions** tab, pick the latest green build, and download the file for
   To remove Bass Prism later, use Windows' *Add or remove programs*.
   The installer is not code-signed, so Windows may say "Windows protected your PC":
   click **More info**, then **Run anyway**.
-- **macOS and Linux** (or Windows without the installer): download the file for your system;
+- **macOS:** download **Bass-Prism-macOS-Installer**, unzip it and open `Bass-Prism-1.0.pkg`.
+  It puts the VST3 (and, if you keep it ticked, the CLAP) in /Library/Audio/Plug-Ins for all users.
+  The installer is not notarised by Apple, so the first time macOS will refuse to open it:
+  click **Done**, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**
+  next to the Bass Prism message, then open the installer again.
+  (On macOS 14 or older you can also right-click the installer and choose **Open**.)
+  To remove Bass Prism later, delete `/Library/Audio/Plug-Ins/VST3/bass-prism.vst3` and
+  `/Library/Audio/Plug-Ins/CLAP/bass-prism.clap`.
+- **Linux** (or Windows / macOS without an installer): download the file for your system;
   it has an `INSTALL.txt` with the steps.
 
 ## Build it yourself

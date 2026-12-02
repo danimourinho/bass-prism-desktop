@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Mac installer's pages and choices. Used by scripts/make-mac-installer.sh -->
+<installer-gui-script minSpecVersion="2">
+    <title>Bass Prism VERSION</title>
+    <organization>com.hlg-audio-labs</organization>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <license file="LICENSE.txt" mime-type="text/plain"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <options customize="allow" require-scripts="false" hostArchitectures="x86_64,arm64"/>
+    <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
+    <allowed-os-versions><os-version min="10.13"/></allowed-os-versions>
+    <choices-outline>
+        <line choice="vst3"/>
+        <line choice="clap"/>
+    </choices-outline>
+    <choice id="vst3" title="VST3 plugin" description="For most music programs." enabled="false" selected="true">
+        <pkg-ref id="com.hlg-audio-labs.bass-prism.vst3"/>
+    </choice>
+    <choice id="clap" title="CLAP plugin" description="For music programs that use CLAP." selected="true">
+        <pkg-ref id="com.hlg-audio-labs.bass-prism.clap"/>
+    </choice>
+    <pkg-ref id="com.hlg-audio-labs.bass-prism.vst3" version="VERSION" onConclusion="none">vst3.pkg</pkg-ref>
+    <pkg-ref id="com.hlg-audio-labs.bass-prism.clap" version="VERSION" onConclusion="none">clap.pkg</pkg-ref>
+</installer-gui-script>
