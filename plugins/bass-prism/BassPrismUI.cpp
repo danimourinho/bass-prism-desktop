@@ -130,17 +130,9 @@ protected:
 
         drawLed(s, fValues[kBypass] < 0.5f);
 
-        // muted bands are dimmed, and their mute button lights up
-        for (const BandSpot& b : kBands) {
-            const bool muted = fValues[b.param] > 0.5f;
-            if (muted) {
-                beginPath();
-                roundedRect(b.px * s, b.py * s, b.pw * s, b.ph * s, 12.0f * s);
-                fillColor(Color(0, 0, 0, 0.55f));
-                fill();
-            }
-            drawMuteButton(s, b.bx * s, b.by * s, muted);
-        }
+        // mute buttons: lit red when the band is muted
+        for (const BandSpot& b : kBands)
+            drawMuteButton(s, b.bx * s, b.by * s, fValues[b.param] > 0.5f);
     }
 
     bool onMouse(const MouseEvent& ev) override

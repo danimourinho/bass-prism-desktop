@@ -40,7 +40,7 @@ The plugin window shows the Bass Prism pedal (the same pictures as the MOD versi
 - Drag a knob up or down to turn it. Hold Shift for fine moves. The mouse wheel works too.
 - Double-click a knob to put it back to its starting value.
 - Click the rocker (or the DI / PRE-DRIVEN words) to change Feed.
-- Click the small **M** button next to LOW, MID or HIGH to mute that band. A muted band turns dark and its button lights red.
+- Click the small **M** button next to LOW, MID or HIGH to mute that band. The button lights red when the band is muted.
 - Click the footswitch to bypass. The blue light is on when Bass Prism is working.
 - Drag the window corner to make it bigger or smaller; it keeps the pedal's shape.
 
