@@ -1,0 +1,14 @@
+Bass Prism by HLG Audio Labs - macOS (Intel and Apple Silicon, macOS 10.13 or newer)
+
+1. Copy "bass-prism.vst3" into:
+       ~/Library/Audio/Plug-Ins/VST3/
+   (In Finder: Go menu > Go to Folder..., then paste the path above.)
+2. (Optional, for CLAP hosts) copy "bass-prism.clap" into:
+       ~/Library/Audio/Plug-Ins/CLAP/
+3. This free plugin is not notarised by Apple, so macOS may block it the first time.
+   To allow it, open Terminal and paste these two lines:
+       xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/bass-prism.vst3
+       xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/bass-prism.clap
+4. Restart your music program and let it scan for new plugins.
+
+Bass Prism is mono in, mono out. Free software, MIT licence.

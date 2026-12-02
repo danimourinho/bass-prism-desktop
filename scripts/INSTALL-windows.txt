@@ -1,0 +1,11 @@
+Bass Prism by HLG Audio Labs - Windows (64-bit)
+
+1. Copy the folder "bass-prism.vst3" into:
+       C:\Program Files\Common Files\VST3\
+2. (Optional, for CLAP hosts) copy "bass-prism.clap" into:
+       C:\Program Files\Common Files\CLAP\
+3. Restart your music program and let it scan for new plugins.
+   Bass Prism appears under HLG Audio Labs, as a distortion effect.
+
+Bass Prism is mono in, mono out. Put it on a mono bass track (DI or already distorted).
+Free software, MIT licence.

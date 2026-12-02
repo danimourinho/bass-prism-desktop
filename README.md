@@ -1,0 +1,55 @@
+# Bass Prism (desktop)
+
+Bass Prism by HLG Audio Labs: a free three-band parallel distortion for bass.
+A clean, levelled low band keeps the bottom end big and tight, while the mid and high bands
+are driven into a smooth clipper for body and bite.
+
+This repo holds the **desktop** versions: **VST3** and **CLAP** for Windows, macOS and Linux.
+The MOD version (Dwarf, Duo, Duo X) lives in its own repo:
+[danimourinho/bass-prism](https://github.com/danimourinho/bass-prism).
+
+## Same sound as the MOD version
+
+The sound engine is copied unchanged from the MOD version. Every build runs a sound check
+(`tests/check-sound.sh`) that plays the same test audio, with the same knob moves, through the
+MOD version and the desktop version on the same computer, and compares the outputs sample by
+sample. The build fails if a single sample is different.
+
+## Controls
+
+| Control | Range | Default |
+|---|---|---|
+| Low Comp | 0 to 100 % | 50 |
+| Low Level | -48 to 0 dB | -12 |
+| Mid Drive | 0 to 100 % | 50 |
+| Mid Level | -48 to 0 dB | -12 |
+| High Drive | 0 to 100 % | 50 |
+| High Level | -48 to 0 dB | -12 |
+| Low/Mid Split | 70 to 400 Hz | 200 |
+| Mid/High Split | 100 to 2000 Hz | 800 |
+| Output | 0 to 100 % | 70 |
+| Feed | DI / PRE-DRIVEN | DI |
+| Low / Mid / High Mute | off / on | off |
+| Bypass | off / on | off |
+
+Mono in, mono out.
+
+## Download and install
+
+Open the **Actions** tab, pick the latest green build, and download the file for your system
+(you need to be signed in to GitHub). Each download has an `INSTALL.txt` with the steps.
+
+## Build it yourself
+
+```
+git clone --recursive https://github.com/danimourinho/bass-prism-desktop.git
+cd bass-prism-desktop
+make          # plugins appear in bin/
+make check    # sound check against the MOD version
+```
+
+Built with [DPF](https://github.com/DISTRHO/DPF) (ISC licence).
+
+## Licence
+
+MIT. Free for everyone.

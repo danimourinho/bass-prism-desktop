@@ -1,0 +1,395 @@
+// Bass Prism test player.
+// Plays the same test audio, with the same knob moves, through one plugin file and saves the result.
+//   render lv2  <path to bass-prism_dsp.so> <sample rate> <out.raw>
+//   render vst3 <path to bass-prism.so/.dll/binary> <sample rate> <out.raw>
+//   render compare <a.raw> <b.raw>    (prints the differences, scene by scene; exit code 0 only if identical)
+// The output is raw 32-bit float samples, one file per run, so two runs can be compared sample by sample.
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <algorithm>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+# include <windows.h>
+static void* openLib(const char* p) { return (void*)LoadLibraryA(p); }
+static void* findSym(void* h, const char* n) { return (void*)GetProcAddress((HMODULE)h, n); }
+#else
+# include <dlfcn.h>
+static void* openLib(const char* p) { void* h = dlopen(p, RTLD_NOW | RTLD_LOCAL); if (!h) fprintf(stderr, "%s\n", dlerror()); return h; }
+static void* findSym(void* h, const char* n) { return dlsym(h, n); }
+#endif
+
+#include "travesty/audio_processor.h"
+#include "travesty/component.h"
+#include "travesty/edit_controller.h"
+#include "travesty/factory.h"
+#include "lv2/lv2.h"
+#include "lv2/options.h"
+#include "lv2/urid.h"
+
+static const int kBlock = 256;
+enum { P_LOWCOMP, P_LOWLEVEL, P_MIDDRIVE, P_MIDLEVEL, P_HIGHDRIVE, P_HIGHLEVEL, P_LOWMID, P_MIDHIGH,
+       P_OUTPUT, P_FEED, P_LOWMUTE, P_MIDMUTE, P_HIGHMUTE, P_BYPASS, P_COUNT };
+static const float kMin[P_COUNT] = { 0, -48, 0, -48, 0, -48, 70, 100, 0, 0, 0, 0, 0, 0 };
+static const float kMax[P_COUNT] = { 100, 0, 100, 0, 100, 0, 400, 2000, 100, 1, 1, 1, 1, 1 };
+static const float kDef[P_COUNT] = { 50, -12, 50, -12, 50, -12, 200, 800, 70, 0, 0, 0, 0, 0 };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Test audio: bass-like plucked notes (low E to high notes, soft to very loud), a slide, and silence.
+static std::vector<float> makeTestAudio(double sr)
+{
+    struct Note { double hz, amp, len; };
+    const Note notes[] = {
+        { 41.2, 0.30, 1.0 }, { 41.2, 0.95, 1.0 }, { 55.0, 0.60, 0.7 }, { 73.4, 0.80, 0.5 }, { 98.0, 0.50, 0.5 },
+        { 130.8, 0.70, 0.5 }, { 196.0, 0.90, 0.5 }, { 261.6, 0.40, 0.5 }, { 392.0, 0.99, 0.6 }, { 61.7, 0.99, 1.2 },
+    };
+    std::vector<float> x;
+    uint32_t seed = 12345;
+    for (const Note& n : notes) {
+        const int len = (int)(n.len * sr);
+        double ph = 0;
+        for (int i = 0; i < len; ++i) {
+            const double t = i / sr;
+            const double env = (1.0 - std::exp(-t * 400.0)) * std::exp(-t * 2.5);
+            ph += n.hz / sr;
+            double s = 0;
+            for (int h = 1; h <= 12; ++h) s += std::sin(6.283185307179586 * h * ph) / (h * std::sqrt((double)h));
+            seed = seed * 1664525u + 1013904223u;
+            const double pick = (t < 0.01 ? ((seed >> 9) / 4194304.0 - 1.0) * 0.4 * (1.0 - t / 0.01) : 0.0);
+            x.push_back((float)(n.amp * 0.55 * (s * env + pick)));
+        }
+    }
+    {   // slide from 50 Hz to 400 Hz, then silence
+        const int len = (int)(2.0 * sr);
+        double ph = 0;
+        for (int i = 0; i < len; ++i) {
+            const double hz = 50.0 * std::pow(8.0, (double)i / len);
+            ph += hz / sr;
+            x.push_back((float)(0.5 * std::sin(6.283185307179586 * ph) + 0.2 * std::sin(2 * 6.283185307179586 * ph)));
+        }
+        x.resize(x.size() + (size_t)(0.5 * sr), 0.0f);
+    }
+    return x;
+}
+
+// Knob moves: the same test audio is played once per "scene"; within a scene knobs also move at set blocks.
+struct Move { int block; int param; float value; };
+static std::vector<std::vector<Move>> makeScenes()
+{
+    std::vector<std::vector<Move>> s;
+    s.push_back({});  // 1: all knobs at their defaults
+    s.push_back({ { 0, P_LOWCOMP, 100 }, { 0, P_LOWLEVEL, 0 }, { 0, P_MIDDRIVE, 100 }, { 0, P_MIDLEVEL, 0 },
+                  { 0, P_HIGHDRIVE, 100 }, { 0, P_HIGHLEVEL, 0 }, { 0, P_OUTPUT, 100 }, { 0, P_FEED, 1 } });
+    s.push_back({ { 0, P_LOWCOMP, 0 }, { 0, P_LOWLEVEL, -6 }, { 0, P_MIDDRIVE, 0 }, { 0, P_MIDLEVEL, -30 },
+                  { 0, P_HIGHDRIVE, 0 }, { 0, P_HIGHLEVEL, -48 }, { 0, P_LOWMID, 70 }, { 0, P_MIDHIGH, 2000 },
+                  { 0, P_OUTPUT, 30 } });
+    s.push_back({ { 0, P_LOWCOMP, 25 }, { 0, P_MIDDRIVE, 75 }, { 0, P_HIGHDRIVE, 33 }, { 0, P_LOWMID, 120 },
+                  { 0, P_MIDHIGH, 500 }, { 0, P_LOWLEVEL, -3 }, { 0, P_MIDLEVEL, -20 }, { 0, P_HIGHLEVEL, -9 } });
+    // 5: knobs moving while playing (splits, drives, mutes, feed, bypass)
+    std::vector<Move> m;
+    for (int b = 0; b < 1200; b += 40) {
+        const int k = b / 40;
+        m.push_back({ b, P_LOWMID, 70.0f + 330.0f * (float)((k * 7) % 11) / 10.0f });
+        m.push_back({ b, P_MIDHIGH, 100.0f + 1900.0f * (float)((k * 3) % 7) / 6.0f });
+        m.push_back({ b, P_MIDDRIVE, (float)((k * 13) % 101) });
+        m.push_back({ b, P_HIGHDRIVE, (float)((k * 29) % 101) });
+        m.push_back({ b, P_LOWCOMP, (float)((k * 17) % 101) });
+        m.push_back({ b, P_OUTPUT, 40.0f + (float)((k * 11) % 61) });
+        m.push_back({ b, P_FEED, (float)(k % 3 == 1) });
+        m.push_back({ b, P_LOWMUTE, (float)(k % 5 == 2) });
+        m.push_back({ b, P_MIDMUTE, (float)(k % 7 == 3) });
+        m.push_back({ b, P_HIGHMUTE, (float)(k % 4 == 1) });
+        m.push_back({ b, P_BYPASS, (float)(k % 9 == 4) });
+    }
+    s.push_back(m);
+    return s;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+struct Player {
+    virtual ~Player() {}
+    virtual bool start(double sr) = 0;
+    virtual void process(const float* in, float* out, int n, const std::vector<Move>& moves) = 0;
+    virtual void stop() = 0;
+};
+
+// ---- LV2 (the format the MOD version uses)
+static std::vector<std::string> gUris;
+static LV2_URID uridMap(LV2_URID_Map_Handle, const char* uri)
+{
+    for (size_t i = 0; i < gUris.size(); ++i) if (gUris[i] == uri) return (LV2_URID)(i + 1);
+    gUris.push_back(uri);
+    return (LV2_URID)gUris.size();
+}
+
+struct Lv2Player : Player {
+    const LV2_Descriptor* d = nullptr;
+    LV2_Handle h = nullptr;
+    std::string bundle;
+    float ports[P_COUNT];
+    float lv2Enabled = 1.0f;
+    float inBuf[kBlock], outBuf[kBlock];
+
+    bool load(const char* path)
+    {
+        void* lib = openLib(path);
+        if (!lib) return false;
+        auto fn = (LV2_Descriptor_Function)findSym(lib, "lv2_descriptor");
+        if (!fn) return false;
+        d = fn(0);
+        bundle = path;
+        bundle = bundle.substr(0, bundle.find_last_of("/\\") + 1);
+        return d != nullptr;
+    }
+    bool start(double sr) override
+    {
+        static LV2_URID_Map map = { nullptr, uridMap };
+        static int32_t blk = kBlock;
+        static float srf;
+        srf = (float)sr;
+        static LV2_Options_Option opts[4];
+        const LV2_URID tInt = uridMap(nullptr, "http://lv2plug.in/ns/ext/atom#Int");
+        const LV2_URID tFloat = uridMap(nullptr, "http://lv2plug.in/ns/ext/atom#Float");
+        opts[0] = { LV2_OPTIONS_INSTANCE, 0, uridMap(nullptr, "http://lv2plug.in/ns/ext/buf-size#nominalBlockLength"), sizeof(int32_t), tInt, &blk };
+        opts[1] = { LV2_OPTIONS_INSTANCE, 0, uridMap(nullptr, "http://lv2plug.in/ns/ext/buf-size#maxBlockLength"), sizeof(int32_t), tInt, &blk };
+        opts[2] = { LV2_OPTIONS_INSTANCE, 0, uridMap(nullptr, "http://lv2plug.in/ns/lv2core#sampleRate"), sizeof(float), tFloat, &srf };
+        opts[3] = { LV2_OPTIONS_INSTANCE, 0, 0, 0, 0, nullptr };
+        static LV2_Feature fMap = { LV2_URID__map, &map }, fOpts = { LV2_OPTIONS__options, opts };
+        static const LV2_Feature* feats[] = { &fMap, &fOpts, nullptr };
+        h = d->instantiate(d, sr, bundle.c_str(), feats);
+        if (!h) return false;
+        d->connect_port(h, 0, inBuf);
+        d->connect_port(h, 1, outBuf);
+        for (int p = 0; p < P_COUNT - 1; ++p) { ports[p] = kDef[p]; d->connect_port(h, 2 + p, &ports[p]); }
+        lv2Enabled = 1.0f;
+        d->connect_port(h, 2 + P_BYPASS, &lv2Enabled);   // LV2 has "enabled" instead of "bypass"
+        if (d->activate) d->activate(h);
+        return true;
+    }
+    void process(const float* in, float* out, int n, const std::vector<Move>& moves) override
+    {
+        for (const Move& m : moves) {
+            if (m.param == P_BYPASS) lv2Enabled = 1.0f - m.value; else ports[m.param] = m.value;
+        }
+        std::memcpy(inBuf, in, sizeof(float) * n);
+        d->run(h, n);
+        std::memcpy(out, outBuf, sizeof(float) * n);
+    }
+    void stop() override { if (d->deactivate) d->deactivate(h); d->cleanup(h); h = nullptr; }
+};
+
+// ---- VST3
+struct HostQueue {
+    v3_param_value_queue_cpp* vt;
+    v3_param_id id;
+    double value;
+};
+static v3_result V3_API qQuery(void*, const v3_tuid, void** obj) { *obj = nullptr; return V3_NO_INTERFACE; }
+static uint32_t V3_API qRef(void*) { return 1; }
+static v3_param_id V3_API qId(void* self) { return ((HostQueue*)self)->id; }
+static int32_t V3_API qCount(void*) { return 1; }
+static v3_result V3_API qGet(void* self, int32_t idx, int32_t* off, double* v)
+{
+    if (idx != 0) return V3_INVALID_ARG;
+    *off = 0; *v = ((HostQueue*)self)->value; return V3_OK;
+}
+static v3_result V3_API qAdd(void*, int32_t, double, int32_t* idx) { if (idx) *idx = 0; return V3_OK; }
+static v3_param_value_queue_cpp gQueueVt;
+
+struct HostChanges {
+    v3_param_changes_cpp* vt;
+    std::vector<HostQueue>* list;
+};
+static int32_t V3_API cCount(void* self) { return (int32_t)((HostChanges*)self)->list->size(); }
+static v3_param_value_queue** V3_API cGet(void* self, int32_t i) { return (v3_param_value_queue**)&(*((HostChanges*)self)->list)[i]; }
+static v3_param_changes_cpp gChangesVt;
+// the plugin may report knob values back; we accept and ignore them
+static HostQueue gSink;
+static int32_t V3_API oCount(void*) { return 0; }
+static v3_param_value_queue** V3_API cAdd(void*, const v3_param_id*, int32_t* idx) { if (idx) *idx = 0; return (v3_param_value_queue**)&gSink; }
+static v3_param_changes_cpp gOutVt;
+
+static void u16ToAscii(const int16_t* s, char* out, int max)
+{
+    int i = 0;
+    for (; i < max - 1 && s[i]; ++i) out[i] = (char)s[i];
+    out[i] = 0;
+}
+
+struct Vst3Player : Player {
+    v3_component** comp = nullptr;
+    v3_audio_processor** proc = nullptr;
+    v3_edit_controller** ctrl = nullptr;
+    v3_param_id ids[P_COUNT];
+    std::vector<HostQueue> queues;
+    HostChanges changes, outChanges;
+
+    bool load(const char* path)
+    {
+        gQueueVt.query_interface = qQuery; gQueueVt.ref = qRef; gQueueVt.unref = qRef;
+        gQueueVt.queue.get_param_id = qId; gQueueVt.queue.get_point_count = qCount;
+        gQueueVt.queue.get_point = qGet; gQueueVt.queue.add_point = qAdd;
+        gChangesVt.query_interface = qQuery; gChangesVt.ref = qRef; gChangesVt.unref = qRef;
+        gChangesVt.changes.get_param_count = cCount; gChangesVt.changes.get_param_data = cGet;
+        gChangesVt.changes.add_param_data = cAdd;
+        changes.vt = &gChangesVt; changes.list = &queues;
+        gOutVt = gChangesVt; gOutVt.changes.get_param_count = oCount;
+        gSink.vt = &gQueueVt;
+        outChanges.vt = &gOutVt; outChanges.list = &queues;
+
+        void* lib = openLib(path);
+        if (!lib) return false;
+#ifdef __linux__
+        if (auto entry = (bool (*)(void*))findSym(lib, "ModuleEntry")) entry(lib);
+#endif
+        auto getFactory = (v3_plugin_factory** (*)())findSym(lib, "GetPluginFactory");
+        if (!getFactory) { fprintf(stderr, "no GetPluginFactory\n"); return false; }
+        v3_plugin_factory** f = getFactory();
+        v3_class_info info;
+        int found = -1;
+        for (int i = 0; i < v3_cpp_obj(f)->num_classes(f); ++i) {
+            v3_cpp_obj(f)->get_class_info(f, i, &info);
+            if (std::strcmp(info.category, "Audio Module Class") == 0) { found = i; break; }
+        }
+        if (found < 0) return false;
+        v3_tuid cid; std::memcpy(cid, info.class_id, sizeof(v3_tuid));
+        if (v3_cpp_obj(f)->create_instance(f, cid, v3_component_iid, (void**)&comp) != V3_OK) return false;
+        v3_cpp_obj_initialize(comp, nullptr);
+        if (v3_cpp_obj_query_interface(comp, v3_audio_processor_iid, &proc) != V3_OK) return false;
+
+        // the knob list lives in the "controller": find each knob's number by its name
+        if (v3_cpp_obj_query_interface(comp, v3_edit_controller_iid, &ctrl) != V3_OK || !ctrl) {
+            v3_tuid ccid;
+            v3_cpp_obj(comp)->get_controller_class_id(comp, ccid);
+            if (v3_cpp_obj(f)->create_instance(f, ccid, v3_edit_controller_iid, (void**)&ctrl) != V3_OK) return false;
+            v3_cpp_obj_initialize(ctrl, nullptr);
+        }
+        static const char* names[P_COUNT] = { "Low Comp", "Low Level", "Mid Drive", "Mid Level", "High Drive",
+            "High Level", "Low/Mid Split", "Mid/High Split", "Output", "Feed", "Low Mute", "Mid Mute", "High Mute", "Bypass" };
+        int got = 0;
+        for (int i = 0; i < v3_cpp_obj(ctrl)->get_parameter_count(ctrl); ++i) {
+            v3_param_info pi; char t[129];
+            v3_cpp_obj(ctrl)->get_parameter_info(ctrl, i, &pi);
+            u16ToAscii(pi.title, t, 129);
+            for (int p = 0; p < P_COUNT; ++p) if (std::strcmp(t, names[p]) == 0) { ids[p] = pi.param_id; ++got; }
+        }
+        if (got != P_COUNT) { fprintf(stderr, "found %d of %d knobs\n", got, P_COUNT); return false; }
+        return true;
+    }
+    bool start(double sr) override
+    {
+        v3_speaker_arrangement mono = 1; // V3_SPEAKER_M
+        v3_cpp_obj(proc)->set_bus_arrangements(proc, &mono, 1, &mono, 1);
+        v3_process_setup setup = { 0 /*realtime*/, 0 /*32-bit*/, kBlock, sr };
+        if (v3_cpp_obj(proc)->setup_processing(proc, &setup) != V3_OK) return false;
+        v3_cpp_obj(comp)->activate_bus(comp, 0, 0, 0, true);
+        v3_cpp_obj(comp)->activate_bus(comp, 0, 1, 0, true);
+        if (v3_cpp_obj(comp)->set_active(comp, true) != V3_OK) return false;
+        v3_cpp_obj(proc)->set_processing(proc, true);
+        // put every knob back to its default (the same plugin is reused for each scene)
+        std::vector<Move> reset;
+        for (int p = 0; p < P_COUNT; ++p) reset.push_back({ 0, p, kDef[p] });
+        pending = reset;
+        return true;
+    }
+    std::vector<Move> pending;
+    void process(const float* in, float* out, int n, const std::vector<Move>& moves) override
+    {
+        queues.clear();
+        std::vector<Move> all = pending;
+        pending.clear();
+        all.insert(all.end(), moves.begin(), moves.end());
+        for (const Move& m : all) {
+            const double norm = ((double)m.value - kMin[m.param]) / ((double)kMax[m.param] - kMin[m.param]);
+            bool done = false;
+            for (HostQueue& q : queues) if (q.id == ids[m.param]) { q.value = norm; done = true; }
+            if (!done) queues.push_back({ &gQueueVt, ids[m.param], norm });
+        }
+        float* ib = const_cast<float*>(in);
+        float* ob = out;
+        v3_audio_bus_buffers bi = {}, bo = {};
+        bi.num_channels = 1; bi.channel_buffers_32 = &ib;
+        bo.num_channels = 1; bo.channel_buffers_32 = &ob;
+        v3_param_changes* pc = (v3_param_changes*)&changes;
+        v3_process_data pd = {};
+        pd.process_mode = 0; pd.symbolic_sample_size = 0; pd.nframes = n;
+        pd.num_input_buses = 1; pd.num_output_buses = 1; pd.inputs = &bi; pd.outputs = &bo;
+        pd.input_params = queues.empty() ? nullptr : (v3_param_changes**)pc;
+        pd.output_params = (v3_param_changes**)&outChanges;
+        v3_cpp_obj(proc)->process(proc, &pd);
+    }
+    void stop() override
+    {
+        v3_cpp_obj(proc)->set_processing(proc, false);
+        v3_cpp_obj(comp)->set_active(comp, false);
+    }
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+static int compareFiles(const char* pa, const char* pb, int scenes)
+{
+    auto readAll = [](const char* p, std::vector<float>& v) {
+        FILE* f = std::fopen(p, "rb");
+        if (!f) return false;
+        float buf[4096]; size_t n;
+        while ((n = std::fread(buf, sizeof(float), 4096, f)) > 0) v.insert(v.end(), buf, buf + n);
+        std::fclose(f);
+        return true;
+    };
+    std::vector<float> a, b;
+    if (!readAll(pa, a) || !readAll(pb, b)) { fprintf(stderr, "could not read files\n"); return 2; }
+    if (a.size() != b.size() || a.empty()) { printf("different lengths: %zu and %zu\n", a.size(), b.size()); return 1; }
+    const size_t n = a.size() / scenes;
+    double worst = 0;
+    for (int s = 0; s < scenes; ++s) {
+        size_t same = 0; double d = 0, peak = 0;
+        for (size_t i = s * n; i < (s + 1) * n; ++i) {
+            if (a[i] == b[i]) ++same;
+            d = std::max(d, std::fabs((double)a[i] - b[i]));
+            peak = std::max(peak, std::fabs((double)a[i]));
+        }
+        printf("scene %d: %zu of %zu samples identical, biggest difference %.3g", s + 1, same, n, d);
+        if (d > 0) printf(" (%.1f dBFS)", 20.0 * std::log10(d));
+        printf(", loudest sample %.3f\n", peak);
+        worst = std::max(worst, d);
+    }
+    if (worst == 0) { printf("RESULT: IDENTICAL\n"); return 0; }
+    printf("RESULT: NOT identical, biggest difference %.3g (%.1f dBFS)\n", worst, 20.0 * std::log10(worst));
+    return 1;
+}
+
+int main(int argc, char** argv)
+{
+    if (argc == 4 && std::string(argv[1]) == "compare") return compareFiles(argv[2], argv[3], (int)makeScenes().size());
+    if (argc < 5) { fprintf(stderr, "usage: render lv2|vst3 <plugin binary> <sample rate> <out.raw>\n"); return 1; }
+    const std::string fmt = argv[1];
+    const double sr = std::atof(argv[3]);
+    Player* pl = nullptr;
+    if (fmt == "lv2") { auto* p = new Lv2Player; if (!p->load(argv[2])) { fprintf(stderr, "could not load LV2\n"); return 2; } pl = p; }
+    else if (fmt == "vst3") { auto* p = new Vst3Player; if (!p->load(argv[2])) { fprintf(stderr, "could not load VST3\n"); return 2; } pl = p; }
+    else return 1;
+
+    const std::vector<float> x = makeTestAudio(sr);
+    const auto scenes = makeScenes();
+    FILE* fo = std::fopen(argv[4], "wb");
+    if (!fo) return 3;
+    std::vector<float> y(kBlock);
+    for (const auto& scene : scenes) {
+        if (!pl->start(sr)) { fprintf(stderr, "could not start\n"); return 4; }
+        for (size_t pos = 0, b = 0; pos < x.size(); pos += kBlock, ++b) {
+            const int n = (int)std::min<size_t>(kBlock, x.size() - pos);
+            std::vector<Move> now;
+            for (const Move& m : scene) if (m.block == (int)b) now.push_back(m);
+            pl->process(&x[pos], y.data(), n, now);
+            std::fwrite(y.data(), sizeof(float), n, fo);
+        }
+        pl->stop();
+    }
+    std::fclose(fo);
+    fprintf(stderr, "ok: %zu scenes x %zu samples\n", scenes.size(), x.size());
+    return 0;
+}
