@@ -38,6 +38,8 @@ Mono in, mono out.
 
 The plugin window shows the Bass Prism pedal (the same pictures as the MOD version).
 - Drag a knob up or down to turn it. Hold Shift for fine moves. The mouse wheel works too.
+- Put the mouse on a knob to see its number (for example 62 %, -12.0 dB or 250 Hz) in place of its name.
+  The number stays while you turn the knob, and the name comes back when the mouse moves away.
 - Double-click a knob to put it back to its starting value.
 - Click the rocker (or the DI / PRE-DRIVEN words) to change Feed.
 - Click the small **M** button next to LOW, MID or HIGH to mute that band. The button lights red when the band is muted.

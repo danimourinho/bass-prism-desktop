@@ -3,20 +3,23 @@
 // it never touches the sound engine.
 #include "DistrhoUI.hpp"
 #include "BassPrismArt.hpp"
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 START_NAMESPACE_DISTRHO
 
 // All positions are in the face picture's own pixels (540 x 986); everything is scaled to the window size.
 static const float kFaceW = 540.0f, kFaceH = 986.0f;
 
-struct KnobSpot { uint32_t param; float x, y, size; };
+// each knob, and the centre and width of the name printed under it (COMP, DRIVE, LEVEL...)
+struct KnobSpot { uint32_t param; float x, y, size; float lx, ly, lw; };
 static const KnobSpot kKnobs[] = {
-    { kLowComp,      45.0f, 370.5f, 96.0f }, { kLowLevel,    45.0f, 541.5f, 96.0f },
-    { kMidDrive,    222.0f, 370.5f, 96.0f }, { kMidLevel,   222.0f, 541.5f, 96.0f },
-    { kHighDrive,  400.5f, 370.5f, 96.0f }, { kHighLevel,  400.5f, 541.5f, 96.0f },
-    { kLowMidSplit,  61.5f, 771.0f, 75.0f }, { kMidHighSplit, 403.5f, 771.0f, 75.0f },
-    { kOutput,      228.0f, 766.5f, 84.0f },
+    { kLowComp,      45.0f, 370.5f, 96.0f,  96.0f, 490.0f, 43.0f }, { kLowLevel,    45.0f, 541.5f, 96.0f,  96.0f, 658.5f, 45.0f },
+    { kMidDrive,    222.0f, 370.5f, 96.0f, 270.5f, 490.0f, 44.0f }, { kMidLevel,   222.0f, 541.5f, 96.0f, 270.5f, 658.5f, 46.0f },
+    { kHighDrive,  400.5f, 370.5f, 96.0f, 446.5f, 490.0f, 44.0f }, { kHighLevel,  400.5f, 541.5f, 96.0f, 447.0f, 658.5f, 45.0f },
+    { kLowMidSplit,  61.5f, 771.0f, 75.0f, 100.0f, 865.5f, 79.0f }, { kMidHighSplit, 403.5f, 771.0f, 75.0f, 441.5f, 865.5f, 82.0f },
+    { kOutput,      228.0f, 766.5f, 84.0f, 270.5f, 865.0f, 60.0f },
 };
 
 // the three band panels, and the mute button at the top right of each
@@ -107,6 +110,11 @@ protected:
             fill();
         }
 
+        // the knob under the mouse (or being turned) shows its number in place of its name
+        for (const KnobSpot& k : kKnobs)
+            if ((int)k.param == fDrag || ((int)k.param == fHover && fDrag < 0))
+                drawValue(s, k);
+
         // Feed rocker: left picture = DI, right picture = PRE-DRIVEN
         {
             const int fr = fValues[kFeed] > 0.5f ? 1 : 0;
@@ -142,7 +150,13 @@ protected:
         const float mx = ev.pos.getX() / s, my = ev.pos.getY() / s;
 
         if (!ev.press) {
-            if (fDrag >= 0) { editParameter(fDrag, false); fDrag = -1; return true; }
+            if (fDrag >= 0) {
+                editParameter(fDrag, false);
+                fDrag = -1;
+                fHover = knobAt(mx, my);
+                repaint();
+                return true;
+            }
             return false;
         }
 
@@ -174,7 +188,12 @@ protected:
     // drag up or down to turn a knob; hold Shift (or Ctrl) for fine moves
     bool onMotion(const MotionEvent& ev) override
     {
-        if (fDrag < 0) return false;
+        if (fDrag < 0) {
+            // not turning anything: just follow which knob the mouse is over
+            const int h = knobAt(ev.pos.getX() / scale(), ev.pos.getY() / scale());
+            if (h != fHover) { fHover = h; repaint(); }
+            return false;
+        }
         const float my = ev.pos.getY() / scale();
         const float fine = (ev.mod & (kModifierShift | kModifierControl)) ? 0.1f : 1.0f;
         const float n = toNorm(fDrag, fValues[fDrag]) - (my - fDragLastY) / 250.0f * fine;
@@ -190,6 +209,7 @@ protected:
         const float mx = ev.pos.getX() / s, my = ev.pos.getY() / s;
         for (const KnobSpot& k : kKnobs) {
             if (!inside(mx, my, k.x, k.y, k.size, k.size)) continue;
+            fHover = (int)k.param;
             const float step = (ev.mod & (kModifierShift | kModifierControl)) ? 0.002f : 0.02f;
             const float n = toNorm(k.param, fValues[k.param]) + (float)ev.delta.getY() * step;
             setValue(k.param, fromNorm(k.param, n), true);
@@ -202,6 +222,7 @@ private:
     float fValues[kParameterCount];
     NanoImage fBg, fKnob, fFoot, fRocker;
     int fDrag = -1;
+    int fHover = -1;   // the knob the mouse is over, or -1
     float fDragLastY = 0.0f;
     int fLastClickParam = -1;
     uint fLastClickTime = 0;
@@ -221,6 +242,57 @@ private:
         setParameterValue(p, v);
         if (wholeGesture) editParameter(p, false);
         repaint();
+    }
+
+    // which knob is at this point of the face (or -1)
+    static int knobAt(float x, float y)
+    {
+        for (const KnobSpot& k : kKnobs) {
+            const float cx = k.x + k.size / 2, cy = k.y + k.size / 2, r = k.size / 2;
+            if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r) return (int)k.param;
+        }
+        return -1;
+    }
+
+    // the number, written the way people read it: 62 %, -12.0 dB, 250 Hz
+    void formatValue(uint32_t p, char* buf, size_t n) const
+    {
+        const float v = fValues[p];
+        switch (p) {
+        case kLowLevel: case kMidLevel: case kHighLevel:
+            std::snprintf(buf, n, "%.1f dB", std::fabs(v) < 0.05f ? 0.0f : v); break;
+        case kLowMidSplit: case kMidHighSplit:
+            std::snprintf(buf, n, "%d Hz", (int)std::lround(v)); break;
+        default:
+            std::snprintf(buf, n, "%d %%", (int)std::lround(v)); break;
+        }
+    }
+
+    // cover the printed name with a soft dark patch, and write the number in the same light colour
+    void drawValue(float s, const KnobSpot& k)
+    {
+        char buf[32];
+        formatValue(k.param, buf, sizeof(buf));
+
+        fontFace(NANOVG_DEJAVU_SANS_TTF);
+        fontSize(15.0f * s);
+        textLetterSpacing(1.0f * s);
+        textAlign(ALIGN_CENTER | ALIGN_MIDDLE);
+        Rectangle<float> bounds;
+        textBounds(0, 0, buf, nullptr, bounds);
+        const float tw = std::max(bounds.getWidth(), k.lw * s);
+
+        const float pw = tw + 16.0f * s, ph = 22.0f * s;
+        const float px = k.lx * s - pw / 2, py = k.ly * s - ph / 2;
+        beginPath();
+        rect(px - 6.0f * s, py - 6.0f * s, pw + 12.0f * s, ph + 12.0f * s);
+        fillPaint(boxGradient(px, py, pw, ph, 5.0f * s, 6.0f * s, Color(27, 28, 28, 0.97f), Color(27, 28, 28, 0.0f)));
+        fill();
+
+        // drawn twice, a hair apart, so it is as bold as the printed names
+        fillColor(Color(208, 200, 186));
+        text(k.lx * s, k.ly * s + 0.5f * s, buf, nullptr);
+        text(k.lx * s + 0.45f * s, k.ly * s + 0.5f * s, buf, nullptr);
     }
 
     void toggle(uint32_t p) { setValue(p, fValues[p] > 0.5f ? 0.0f : 1.0f, true); }
