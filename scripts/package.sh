@@ -15,6 +15,11 @@ cp -R bin/bass-prism.clap "$OUT/"
 if [ "$1" = macos ]; then
     # free "ad-hoc" signature: lets Apple Silicon Macs load the plugin (this is not Apple notarisation)
     codesign --force --deep --sign - "$OUT/bass-prism.vst3" "$OUT/bass-prism.clap"
+    # must work on both Intel (x86_64) and Apple Silicon (arm64) Macs
+    for f in "$OUT/bass-prism.vst3/Contents/MacOS/bass-prism" "$OUT/bass-prism.clap/Contents/MacOS/bass-prism"; do
+        lipo -info "$f"
+        lipo "$f" -verify_arch x86_64 arm64
+    done
 fi
 cp LICENSE "$OUT/LICENSE.txt"
 cp "scripts/INSTALL-$1.txt" "$OUT/INSTALL.txt"
