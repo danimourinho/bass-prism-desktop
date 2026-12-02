@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 START_NAMESPACE_DISTRHO
 
@@ -111,9 +113,12 @@ protected:
         }
 
         // the knob under the mouse (or being turned) shows its number in place of its name
-        for (const KnobSpot& k : kKnobs)
-            if ((int)k.param == fDrag || ((int)k.param == fHover && fDrag < 0))
+        for (const KnobSpot& k : kKnobs) {
+            if ((int)k.param == fEdit)
+                drawEditBox(s, k);
+            else if ((int)k.param == fDrag || ((int)k.param == fHover && fDrag < 0))
                 drawValue(s, k);
+        }
 
         // Feed rocker: left picture = DI, right picture = PRE-DRIVEN
         {
@@ -151,8 +156,11 @@ protected:
 
         if (!ev.press) {
             if (fDrag >= 0) {
-                editParameter(fDrag, false);
+                const uint32_t p = (uint32_t)fDrag;
+                editParameter(p, false);
                 fDrag = -1;
+                // a click without moving opens the typing box
+                if (!fDragMoved) openEdit(p);
                 fHover = knobAt(mx, my);
                 repaint();
                 return true;
@@ -160,18 +168,26 @@ protected:
             return false;
         }
 
-        for (const KnobSpot& k : kKnobs) {
-            const float cx = k.x + k.size / 2, cy = k.y + k.size / 2, r = k.size / 2;
-            if ((mx - cx) * (mx - cx) + (my - cy) * (my - cy) > r * r) continue;
-            // double-click: back to the starting value
-            if ((int)k.param == fLastClickParam && ev.time - fLastClickTime < 400) {
-                setValue(k.param, kRanges[k.param].def, true);
-                fLastClickParam = -1;
-                return true;
-            }
-            fLastClickParam = (int)k.param; fLastClickTime = ev.time;
-            fDrag = (int)k.param; fDragLastY = my;
-            editParameter(k.param, true);
+        const int hit = knobAt(mx, my);
+
+        // double-click on a knob: back to its starting value
+        if (hit >= 0 && hit == fLastClickParam && ev.time - fLastClickTime < 400) {
+            fEdit = -1;
+            setValue((uint32_t)hit, kRanges[hit].def, true);
+            fLastClickParam = -1;
+            return true;
+        }
+
+        // typing a number, and clicked somewhere: keep what was typed
+        if (fEdit >= 0) {
+            commitEdit();
+            if (hit < 0) return true;
+        }
+
+        if (hit >= 0) {
+            fLastClickParam = hit; fLastClickTime = ev.time;
+            fDrag = hit; fDragStartY = fDragLastY = my; fDragMoved = false;
+            editParameter((uint32_t)hit, true);
             return true;
         }
         fLastClickParam = -1;
@@ -195,11 +211,42 @@ protected:
             return false;
         }
         const float my = ev.pos.getY() / scale();
+        if (!fDragMoved) {
+            if (std::fabs(my - fDragStartY) < 3.0f) return true;   // still a click, not a drag
+            fDragMoved = true;
+            fDragLastY = my;
+            return true;
+        }
         const float fine = (ev.mod & (kModifierShift | kModifierControl)) ? 0.1f : 1.0f;
         const float n = toNorm(fDrag, fValues[fDrag]) - (my - fDragLastY) / 250.0f * fine;
         fDragLastY = my;
         setValue(fDrag, fromNorm(fDrag, n), false);
         return true;
+    }
+
+    // typing a number: digits, minus, dot (or comma); Enter keeps it, Esc cancels, Backspace deletes
+    bool onKeyboard(const KeyboardEvent& ev) override
+    {
+        if (fEdit < 0) return false;
+        if (!ev.press) return true;
+        const uint k = ev.key;
+        if (k == kKeyEscape) { fEdit = -1; repaint(); return true; }
+        if (k == '\r' || k == '\n' || k == 3) { commitEdit(); return true; }
+        if (k == kKeyBackspace || k == kKeyDelete) {
+            if (fEditFresh) fEditBuf[0] = 0;
+            else if (const size_t n = std::strlen(fEditBuf)) fEditBuf[n - 1] = 0;
+            fEditFresh = false;
+            repaint();
+            return true;
+        }
+        if ((k >= '0' && k <= '9') || k == '.' || k == ',' || k == '-') {
+            if (fEditFresh) { fEditBuf[0] = 0; fEditFresh = false; }
+            const size_t n = std::strlen(fEditBuf);
+            if (n < sizeof(fEditBuf) - 1) { fEditBuf[n] = (k == ',') ? '.' : (char)k; fEditBuf[n + 1] = 0; }
+            repaint();
+            return true;
+        }
+        return true;   // while typing, other keys do nothing here
     }
 
     // the mouse wheel turns a knob a little; hold Shift (or Ctrl) for very small steps
@@ -223,6 +270,11 @@ private:
     NanoImage fBg, fKnob, fFoot, fRocker;
     int fDrag = -1;
     int fHover = -1;   // the knob the mouse is over, or -1
+    float fDragStartY = 0.0f;
+    bool fDragMoved = false;
+    int fEdit = -1;        // the knob whose number is being typed, or -1
+    char fEditBuf[12] = {};
+    bool fEditFresh = false;   // true until the first key: the first key replaces the old number
     float fDragLastY = 0.0f;
     int fLastClickParam = -1;
     uint fLastClickTime = 0;
@@ -266,6 +318,90 @@ private:
         default:
             std::snprintf(buf, n, "%d %%", (int)std::lround(v)); break;
         }
+    }
+
+    static const char* unitOf(uint32_t p)
+    {
+        switch (p) {
+        case kLowLevel: case kMidLevel: case kHighLevel: return "dB";
+        case kLowMidSplit: case kMidHighSplit: return "Hz";
+        default: return "%";
+        }
+    }
+
+    void openEdit(uint32_t p)
+    {
+        const float v = fValues[p];
+        if (p == kLowLevel || p == kMidLevel || p == kHighLevel)
+            std::snprintf(fEditBuf, sizeof(fEditBuf), "%.1f", std::fabs(v) < 0.05f ? 0.0f : v);
+        else
+            std::snprintf(fEditBuf, sizeof(fEditBuf), "%d", (int)std::lround(v));
+        fEdit = (int)p;
+        fEditFresh = true;
+        repaint();
+    }
+
+    // use the typed number (kept inside the knob's range); nothing typed = no change
+    void commitEdit()
+    {
+        if (fEdit < 0) return;
+        const uint32_t p = (uint32_t)fEdit;
+        fEdit = -1;
+        char* end = nullptr;
+        float v = std::strtof(fEditBuf, &end);
+        if (end != fEditBuf) {
+            // the Level knobs only go down from 0 dB, so "6" means -6 dB
+            if ((p == kLowLevel || p == kMidLevel || p == kHighLevel) && v > 0.0f) v = -v;
+            const Range& r = kRanges[p];
+            v = v < r.min ? r.min : (v > r.max ? r.max : v);
+            setValue(p, v, true);
+        }
+        repaint();
+    }
+
+    // the typing box: sits where the knob's name is printed
+    void drawEditBox(float s, const KnobSpot& k)
+    {
+        fontFace(NANOVG_DEJAVU_SANS_TTF);
+        fontSize(15.0f * s);
+        textLetterSpacing(1.0f * s);
+        textAlign(ALIGN_LEFT | ALIGN_MIDDLE);
+        const char* unit = unitOf(k.param);
+        Rectangle<float> bn, bu;
+        textBounds(0, 0, fEditBuf[0] ? fEditBuf : " ", nullptr, bn);
+        textBounds(0, 0, unit, nullptr, bu);
+        const float numW = fEditBuf[0] ? bn.getWidth() : 0.0f, gap = 5.0f * s;
+        const float total = numW + gap + bu.getWidth();
+
+        const float pw = std::max(total, k.lw * s) + 18.0f * s, ph = 24.0f * s;
+        const float px = k.lx * s - pw / 2, py = k.ly * s - ph / 2;
+        beginPath();
+        roundedRect(px, py, pw, ph, 4.0f * s);
+        fillColor(Color(14, 15, 16, 0.96f));
+        fill();
+        strokeColor(Color(208, 200, 186, 0.55f));
+        strokeWidth(1.2f * s);
+        stroke();
+
+        const float tx = k.lx * s - total / 2, ty = k.ly * s + 0.5f * s;
+        if (fEditFresh && numW > 0) {   // the old number is "selected": the first key replaces it
+            beginPath();
+            rect(tx - 2.0f * s, ty - 9.0f * s, numW + 4.0f * s, 18.0f * s);
+            fillColor(Color(90, 120, 140, 0.75f));
+            fill();
+        }
+        fillColor(Color(235, 228, 214));
+        if (fEditBuf[0]) {
+            text(tx, ty, fEditBuf, nullptr);
+            text(tx + 0.45f * s, ty, fEditBuf, nullptr);
+        }
+        if (!fEditFresh) {   // typing cursor
+            beginPath();
+            rect(tx + numW + 1.0f * s, ty - 8.0f * s, 1.5f * s, 16.0f * s);
+            fill();
+        }
+        fillColor(Color(208, 200, 186, 0.6f));
+        text(tx + numW + gap, ty, unit, nullptr);
     }
 
     // cover the printed name with a soft dark patch, and write the number in the same light colour

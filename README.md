@@ -40,6 +40,8 @@ The plugin window shows the Bass Prism pedal (the same pictures as the MOD versi
 - Drag a knob up or down to turn it. Hold Shift for fine moves. The mouse wheel works too.
 - Put the mouse on a knob to see its number (for example 62 %, -12.0 dB or 250 Hz) in place of its name.
   The number stays while you turn the knob, and the name comes back when the mouse moves away.
+- Click a knob without moving the mouse to type a number. Press Enter (or click anywhere else) to use it,
+  or Esc to cancel. Numbers outside a knob's range are kept inside it; for the Levels, "6" means -6 dB.
 - Double-click a knob to put it back to its starting value.
 - Click the rocker (or the DI / PRE-DRIVEN words) to change Feed.
 - Click the small **M** button next to LOW, MID or HIGH to mute that band. The button lights red when the band is muted.
