@@ -51,7 +51,15 @@ The plugin window shows the Bass Prism pedal (the same pictures as the MOD versi
 ## Download and install
 
 Open the **Actions** tab, pick the latest green build, and download the file for your system
-(you need to be signed in to GitHub). Each download has an `INSTALL.txt` with the steps.
+(you need to be signed in to GitHub).
+
+- **Windows:** download **Bass-Prism-Windows-Installer**, unzip it and run `Bass-Prism-1.0-Setup.exe`.
+  It puts the VST3 (and, if you keep it ticked, the CLAP) in the standard plugin folders.
+  To remove Bass Prism later, use Windows' *Add or remove programs*.
+  The installer is not code-signed, so Windows may say "Windows protected your PC":
+  click **More info**, then **Run anyway**.
+- **macOS and Linux** (or Windows without the installer): download the file for your system;
+  it has an `INSTALL.txt` with the steps.
 
 ## Build it yourself
 
