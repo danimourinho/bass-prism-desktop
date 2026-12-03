@@ -7,14 +7,14 @@ set -e
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 MOD_REPO="https://github.com/danimourinho/bass-prism.git"
-MOD_COMMIT="5631da49ddf35a4b48845e1ed863de956f4e5424"   # Bass Prism 1.0 for MOD
+MOD_COMMIT="ce790c9350b4ea3113f3fa00db54f8879df6a53e"   # Bass Prism 1.0 for MOD
 
 mkdir -p build/check
 cd build/check
 if [ ! -d mod-src ]; then
     git clone -q "$MOD_REPO" mod-src
 fi
-(cd mod-src && git checkout -q "$MOD_COMMIT")
+(cd mod-src && { git cat-file -e "$MOD_COMMIT^{commit}" 2>/dev/null || git fetch -q origin; } && git checkout -q "$MOD_COMMIT")
 
 # build the MOD version with the same DPF and the same compiler settings
 rm -rf modref && mkdir -p modref/plugins && cp -r mod-src/src modref/plugins/bass-prism
