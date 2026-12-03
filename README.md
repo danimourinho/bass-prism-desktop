@@ -1,5 +1,9 @@
 # Bass Prism (desktop)
 
+<p align="center">
+  <img src="docs/bass-prism-face.jpg" alt="The Bass Prism plugin window: a worn black pedal with LOW, MID and HIGH bands, crossover and output knobs, a Feed switch and a footswitch" width="360">
+</p>
+
 Bass Prism by HLG Audio Labs: a free three-band parallel distortion for bass.
 A clean, levelled low band keeps the bottom end big and tight, while the mid and high bands
 are driven into a smooth clipper for body and bite.
