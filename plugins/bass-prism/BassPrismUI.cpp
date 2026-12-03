@@ -66,7 +66,7 @@ class BassPrismUI : public UI
 {
 public:
     BassPrismUI()
-        : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT)
+        : UI()   // DPF opens the window at the default size, made bigger on high-resolution screens
     {
         for (uint32_t i = 0; i < kParameterCount; ++i) fValues[i] = kRanges[i].def;
 
@@ -76,10 +76,7 @@ public:
         fFoot = createImageFromMemory(BassPrismArt::footData, BassPrismArt::footSize, IMAGE_GENERATE_MIPMAPS);
         fRocker = createImageFromMemory(BassPrismArt::rockerData, BassPrismArt::rockerSize, IMAGE_GENERATE_MIPMAPS);
 
-        // bigger on high-resolution screens; keep the pedal's shape when the window is resized
-        const double sf = getScaleFactor();
-        if (d_isNotEqual(sf, 1.0))
-            setSize(DISTRHO_UI_DEFAULT_WIDTH * sf, DISTRHO_UI_DEFAULT_HEIGHT * sf);
+        // keep the pedal's shape when the window is resized
         setGeometryConstraints(DISTRHO_UI_DEFAULT_WIDTH / 2, DISTRHO_UI_DEFAULT_HEIGHT / 2, true, false);
     }
 
