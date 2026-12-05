@@ -2,6 +2,8 @@
 // Plays the same test audio, with the same knob moves, through one plugin file and saves the result.
 //   render lv2  <path to bass-prism_dsp.so> <sample rate> <out.raw>
 //   render vst3 <path to bass-prism.so/.dll/binary> <sample rate> <out.raw>
+//   render vst2 <path to bass-prism-vst.so/.dll> <sample rate> <out.raw>
+//   render lv2-vst2knobs <...same as lv2...>   (MOD version, fed the knob values exactly as VST2 delivers them)
 //   render compare <a.raw> <b.raw>    (prints the differences, scene by scene; exit code 0 only if identical)
 // The output is raw 32-bit float samples, one file per run, so two runs can be compared sample by sample.
 #include <cmath>
@@ -27,6 +29,10 @@ static void* findSym(void* h, const char* n) { return dlsym(h, n); }
 #include "travesty/component.h"
 #include "travesty/edit_controller.h"
 #include "travesty/factory.h"
+#ifndef __cdecl
+# define __cdecl
+#endif
+#include "xaymar-vst2/vst.h"
 #include "lv2/lv2.h"
 #include "lv2/options.h"
 #include "lv2/urid.h"
@@ -334,6 +340,92 @@ struct Vst3Player : Player {
     }
 };
 
+// ---- VST2 (for older music programs, such as 32-bit Nuendo 4)
+// The plugin is a table of functions; knob values are sent as 0..1, in the same order as the knob list above.
+static double gVst2Rate = 48000;
+static intptr_t VST_FUNCTION_INTERFACE vst2Host(vst_effect*, VST_HOST_OPCODE op, int32_t, int64_t, void*, float)
+{
+    switch ((int)op) {
+    case 0x01: return 2400;               // "which VST version are you?"
+    case 0x10: return (intptr_t)gVst2Rate; // sample rate
+    case 0x11: return kBlock;             // block size
+    default: return 0;
+    }
+}
+typedef vst_effect* (*Vst2Main)(vst_host_callback);
+// VST2 knob values travel as 0..1 in low precision, and the plugin turns them back into e.g. -30 dB.
+// Pick the 0..1 value that turns back into exactly the wanted knob value, so the test compares the sound
+// engine and not a rounding in the knob message (a real host knob is never that exact anyway).
+static float exactNorm(int p, float value)
+{
+    const float range = kMax[p] - kMin[p];
+    float n = (float)(((double)value - kMin[p]) / range);
+    if (n <= 0.0f || n >= 1.0f) return n;
+    float best = n;
+    for (int dir = -1; dir <= 1; dir += 2) {
+        float c = n;
+        for (int i = 0; i < 64; ++i) {
+            if (c * range + kMin[p] == value) return c;
+            c = std::nextafter(c, dir < 0 ? 0.0f : 1.0f);
+        }
+    }
+    return best;
+}
+// the knob value the VST2 plugin really receives (used to make a matching MOD reference: "render lv2-vst2knobs")
+static float vst2Delivered(int p, float value)
+{
+    const float n = exactNorm(p, value);
+    if (n <= 0.0f) return kMin[p];
+    if (n >= 1.0f) return kMax[p];
+    return n * (kMax[p] - kMin[p]) + kMin[p];
+}
+
+struct Vst2Player : Player {
+    Vst2Main entry = nullptr;
+    vst_effect* e = nullptr;
+    float inBuf[kBlock], outBuf[kBlock];
+
+    bool load(const char* path)
+    {
+        void* lib = openLib(path);
+        if (!lib) return false;
+        entry = (Vst2Main)findSym(lib, "VSTPluginMain");
+        if (!entry) entry = (Vst2Main)findSym(lib, "main");
+        return entry != nullptr;
+    }
+    bool start(double sr) override
+    {
+        // a fresh copy of the plugin for each scene, so every knob starts at its own default
+        gVst2Rate = sr;
+        e = entry((vst_host_callback)vst2Host);
+        if (!e || e->magic_number != (int32_t)VST_MAGICNUMBER) return false;
+        if (e->num_params != P_COUNT || e->num_inputs != 1 || e->num_outputs != 1) {
+            fprintf(stderr, "unexpected VST2 layout: %d knobs, %d in, %d out\n", e->num_params, e->num_inputs, e->num_outputs);
+            return false;
+        }
+        e->control(e, VST_EFFECT_OPCODE_CREATE, 0, 0, nullptr, 0.0f);
+        e->control(e, VST_EFFECT_OPCODE_SET_SAMPLE_RATE, 0, 0, nullptr, (float)sr);
+        e->control(e, VST_EFFECT_OPCODE_SET_BLOCK_SIZE, 0, kBlock, nullptr, 0.0f);
+        e->control(e, VST_EFFECT_OPCODE_SUSPEND, 0, 1, nullptr, 0.0f);   // 1 = switch on
+        return true;
+    }
+    void process(const float* in, float* out, int n, const std::vector<Move>& moves) override
+    {
+        for (const Move& m : moves) e->set_parameter(e, (uint32_t)m.param, exactNorm(m.param, m.value));
+        std::memcpy(inBuf, in, sizeof(float) * n);
+        const float* ins[1] = { inBuf };
+        float* outs[1] = { outBuf };
+        e->process_float(e, ins, outs, n);
+        std::memcpy(out, outBuf, sizeof(float) * n);
+    }
+    void stop() override
+    {
+        e->control(e, VST_EFFECT_OPCODE_SUSPEND, 0, 0, nullptr, 0.0f);
+        e->control(e, VST_EFFECT_OPCODE_DESTROY, 0, 0, nullptr, 0.0f);
+        e = nullptr;
+    }
+};
+
 // ---------------------------------------------------------------------------------------------------------------
 static int compareFiles(const char* pa, const char* pb, int scenes)
 {
@@ -370,16 +462,19 @@ static int compareFiles(const char* pa, const char* pb, int scenes)
 int main(int argc, char** argv)
 {
     if (argc == 4 && std::string(argv[1]) == "compare") return compareFiles(argv[2], argv[3], (int)makeScenes().size());
-    if (argc < 5) { fprintf(stderr, "usage: render lv2|vst3 <plugin binary> <sample rate> <out.raw>\n"); return 1; }
+    if (argc < 5) { fprintf(stderr, "usage: render lv2|vst3|vst2 <plugin binary> <sample rate> <out.raw>\n"); return 1; }
     const std::string fmt = argv[1];
     const double sr = std::atof(argv[3]);
     Player* pl = nullptr;
-    if (fmt == "lv2") { auto* p = new Lv2Player; if (!p->load(argv[2])) { fprintf(stderr, "could not load LV2\n"); return 2; } pl = p; }
+    if (fmt == "lv2" || fmt == "lv2-vst2knobs") { auto* p = new Lv2Player; if (!p->load(argv[2])) { fprintf(stderr, "could not load LV2\n"); return 2; } pl = p; }
     else if (fmt == "vst3") { auto* p = new Vst3Player; if (!p->load(argv[2])) { fprintf(stderr, "could not load VST3\n"); return 2; } pl = p; }
+    else if (fmt == "vst2") { auto* p = new Vst2Player; if (!p->load(argv[2])) { fprintf(stderr, "could not load VST2\n"); return 2; } pl = p; }
     else return 1;
 
     const std::vector<float> x = makeTestAudio(sr);
-    const auto scenes = makeScenes();
+    auto scenes = makeScenes();
+    if (fmt == "lv2-vst2knobs")
+        for (auto& scene : scenes) for (Move& m : scene) m.value = vst2Delivered(m.param, m.value);
     FILE* fo = std::fopen(argv[4], "wb");
     if (!fo) return 3;
     std::vector<float> y(kBlock);

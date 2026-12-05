@@ -86,6 +86,39 @@ jobs:
           name: Bass-Prism-Windows-Installer
           path: dist/Bass-Prism-*-Setup.exe
 
+  # 32-bit Windows, for older 32-bit music programs such as Nuendo 4 (VST2 + single-file VST3).
+  # Only a download on the Actions page; not part of the releases.
+  windows-32bit:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: true
+          install: git make zip file mingw-w64-i686-gcc
+      - name: Build (VST2 and VST3)
+        run: make -j4 TARGETS="vst2 vst3"
+      - name: Check it really is 32-bit
+        run: |
+          file bin/bass-prism-vst.dll bin/bass-prism.vst3/Contents/x86-win/bass-prism.vst3
+          file bin/bass-prism-vst.dll | grep -q "PE32 executable" || { echo "VST2 is not 32-bit"; exit 1; }
+          file bin/bass-prism.vst3/Contents/x86-win/bass-prism.vst3 | grep -q "PE32 executable" || { echo "VST3 is not 32-bit"; exit 1; }
+      - name: Sound check (must be identical to the MOD version)
+        # the test player must do its maths the same way as the plugin (SSE, not the old x87 unit)
+        run: make check TEST_FLAGS="-static -msse2 -mfpmath=sse"
+      - name: Package
+        run: sh scripts/package.sh windows32
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Bass-Prism-Windows-32bit
+          path: dist/Bass-Prism-Windows-32bit
+
   macos:
     runs-on: macos-15
     env:

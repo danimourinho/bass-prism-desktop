@@ -1,13 +1,24 @@
 #!/bin/sh
 # Puts the finished plugins and the install notes in one folder, ready to download.
-#   sh scripts/package.sh linux|windows|macos
+#   sh scripts/package.sh linux|windows|windows32|macos
 set -e
 cd "$(dirname "$0")/.."
 case "$1" in
     linux)   OUT=dist/Bass-Prism-Linux-x64 ;;
     windows) OUT=dist/Bass-Prism-Windows-x64 ;;
     macos)   OUT=dist/Bass-Prism-macOS ;;
-    *) echo "usage: package.sh linux|windows|macos"; exit 1 ;;
+    windows32)
+        # 32-bit Windows, for older music programs (e.g. Nuendo 4): single-file VST2 and VST3, as old hosts expect
+        OUT=dist/Bass-Prism-Windows-32bit
+        rm -rf "$OUT" && mkdir -p "$OUT/VST2" "$OUT/VST3"
+        cp bin/bass-prism-vst.dll "$OUT/VST2/bass-prism.dll"
+        cp bin/bass-prism.vst3/Contents/x86-win/bass-prism.vst3 "$OUT/VST3/bass-prism.vst3"
+        cp LICENSE "$OUT/LICENSE.txt"
+        cp scripts/INSTALL-windows32.txt "$OUT/INSTALL.txt"
+        echo "packaged into $OUT"
+        ls -R "$OUT"
+        exit 0 ;;
+    *) echo "usage: package.sh linux|windows|windows32|macos"; exit 1 ;;
 esac
 rm -rf "$OUT" && mkdir -p "$OUT"
 cp -R bin/bass-prism.vst3 "$OUT/"
