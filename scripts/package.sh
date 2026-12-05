@@ -8,7 +8,7 @@ case "$1" in
     windows) OUT=dist/Bass-Prism-Windows-x64 ;;
     macos)   OUT=dist/Bass-Prism-macOS ;;
     windows32)
-        # 32-bit Windows, for older music programs (e.g. Nuendo 4): single-file VST2 and VST3, as old hosts expect
+        # 32-bit Windows, for older 32-bit music programs: single-file VST2 and VST3, as old hosts expect
         OUT=dist/Bass-Prism-Windows-32bit
         rm -rf "$OUT" && mkdir -p "$OUT/VST2" "$OUT/VST3"
         cp bin/bass-prism-vst.dll "$OUT/VST2/bass-prism.dll"

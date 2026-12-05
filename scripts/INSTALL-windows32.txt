@@ -1,13 +1,14 @@
-Bass Prism by HLG Audio Labs - Windows (32-bit), for older 32-bit music programs such as Nuendo 4
+Bass Prism by HLG Audio Labs - Windows (32-bit), for 32-bit music programs
 
-Two versions are included. Install one, or both, and keep the one your program likes.
+Use this version only if your music program is 32-bit. For 64-bit programs, use the normal Windows download.
+Two versions are included: VST2 and VST3. Install one, or both, and keep the one your program likes.
 Close your music program first.
 
 VST2 (the safest choice for older programs)
-1. Copy "VST2\bass-prism.dll" into your program's VST plugin folder.
-   For Nuendo 4 this is usually:
-       C:\Program Files (x86)\Steinberg\Nuendo 4\Vstplugins\
-   (In Nuendo: Devices > Plug-in Information > VST 2.x Plug-in Paths shows the folders it looks in.)
+1. Copy "VST2\bass-prism.dll" into the folder where your music program looks for VST plugins.
+   Your program's settings show which folders it uses (often called "VST plug-in paths" or "VST folders").
+   A common place is:
+       C:\Program Files (x86)\VSTPlugins\
 
 VST3
 2. Copy the single file "VST3\bass-prism.vst3" into the 32-bit VST3 folder:
@@ -15,7 +16,7 @@ VST3
    (Create the "VST3" folder if it is not there. 32-bit programs on 64-bit Windows look here,
    not in "C:\Program Files\Common Files\VST3", which is for 64-bit programs.)
 
-3. Start your program. Bass Prism appears under Distortion.
+3. Start your program and let it scan for new plugins. Bass Prism appears under Distortion.
 
 Bass Prism is mono in, mono out. Put it on a mono bass track (DI or already distorted).
 Free software, MIT licence.

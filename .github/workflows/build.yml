@@ -86,7 +86,7 @@ jobs:
           name: Bass-Prism-Windows-Installer
           path: dist/Bass-Prism-*-Setup.exe
 
-  # 32-bit Windows, for older 32-bit music programs such as Nuendo 4 (VST2 + single-file VST3).
+  # 32-bit Windows, for older 32-bit music programs (VST2 + single-file VST3).
   # Only a download on the Actions page; not part of the releases.
   windows-32bit:
     runs-on: windows-latest
@@ -164,7 +164,7 @@ jobs:
   # When "Run workflow" is pressed with a version: put the tested downloads on the Releases page.
   release:
     if: github.event_name == 'workflow_dispatch' && inputs.release_version != ''
-    needs: [linux, windows, macos]
+    needs: [linux, windows, windows-32bit, macos]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -185,6 +185,7 @@ jobs:
           (cd artifacts && zip -qr "../release/Bass-Prism-$V-Linux-x64.zip" Bass-Prism-Linux-x64)
           (cd artifacts && zip -qr "../release/Bass-Prism-$V-Windows-x64.zip" Bass-Prism-Windows-x64)
           (cd artifacts && zip -qr "../release/Bass-Prism-$V-macOS.zip" Bass-Prism-macOS)
+          (cd artifacts && zip -qr "../release/Bass-Prism-$V-Windows-32bit.zip" Bass-Prism-Windows-32bit)
           ls -la release
       - name: Make the release
         env:

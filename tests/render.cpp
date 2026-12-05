@@ -340,7 +340,7 @@ struct Vst3Player : Player {
     }
 };
 
-// ---- VST2 (for older music programs, such as 32-bit Nuendo 4)
+// ---- VST2 (for older 32-bit music programs)
 // The plugin is a table of functions; knob values are sent as 0..1, in the same order as the knob list above.
 static double gVst2Rate = 48000;
 static intptr_t VST_FUNCTION_INTERFACE vst2Host(vst_effect*, VST_HOST_OPCODE op, int32_t, int64_t, void*, float)
