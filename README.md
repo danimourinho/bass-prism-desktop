@@ -109,7 +109,8 @@ a huge choice of speaker cabinet IRs. Bass Prism is connected to it, so you can 
 2. Your web browser opens TONE3000, showing cabinet IRs only. Sign in (free) and pick a cabinet.
 3. Your browser asks to open **Bass Prism Link**: allow it.
 4. The IR downloads and loads into the CAB section. A block at the top right shows the tone's picture,
-   name, kind and creator while that IR is loaded, and the IR joins the list in the IR menu.
+   name, kind and creator, and the IR joins the list in the IR menu. The block fades out 5 seconds after the mouse
+   leaves it. Point at its place (top right) to see it again.
 
 - **Click the block** for the tone's details: creator, licence, description, and the **MODEL** list with every
   IR in that tone (many have several microphones or positions). Click one to switch. **Sign out** forgets your

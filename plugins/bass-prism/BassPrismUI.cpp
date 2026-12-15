@@ -7,6 +7,7 @@
 #include "T3KArt.hpp"
 #include "T3KLink.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -54,6 +55,9 @@ struct Box {
     float x, y, w, h;
     bool has(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
 };
+// the block of a loaded IR fades out this long after the mouse leaves it; pointing at its place brings it back
+static const double kBlockStay = 5.0, kBlockFadeOut = 0.8, kBlockFadeIn = 0.15;   // seconds
+static const double kMouseGone = 15.0;   // no mouse movement for so long: the mouse may have left the window unnoticed
 static const Box kBlock = { 338.0f, 102.0f, 178.0f, 90.0f };
 static const Box kBlockAction = { 448.0f, 170.0f, 64.0f, 20.0f };
 // the menu of the IR button, just above the CAB section
@@ -163,6 +167,7 @@ protected:
         }
         const std::string msg = fT3k.message();
         if (ph != fShownPhase || msg != fShownMsg) { fShownPhase = ph; fShownMsg = msg; repaint(); }
+        fadeBlock();
     }
 
     void onNanoDisplay() override
@@ -327,6 +332,8 @@ protected:
     // drag up or down to turn a knob; hold Shift (or Ctrl) for fine moves
     bool onMotion(const MotionEvent& ev) override
     {
+        fMouseTime = now();
+        fOnBlock = fWindow == kNoWindow && fDrag < 0 && kBlock.has(ev.pos.getX() / scale(), ev.pos.getY() / scale());
         if (fWindow == kMenuWindow) {
             const int h = menuAt(ev.pos.getX() / scale(), ev.pos.getY() / scale());
             if (h != fMenuHover) { fMenuHover = h; repaint(); }
@@ -418,6 +425,9 @@ private:
     bool fToneImgDirty = false;
     T3K::ToneInfo fTone;
     std::string fToneModel;                    // the IR (model) of that tone that is loaded
+    float fBlockAlpha = 1.0f;                  // how visible the block is (1 = fully, 0 = faded out)
+    double fBlockTime = 0, fMouseTime = 0, fFadeTime = 0;   // when the block was last needed, the mouse moved, the fade ran
+    bool fOnBlock = false;                     // the mouse is over the block
     bool fToneShown = false;                   // the cabinet file came from TONE3000
     bool fToneMissing = false;                 // ...but it is not on this computer (project from another computer)
     enum { kNoWindow, kMenuWindow, kSplashWindow, kInfoWindow } fWindow = kNoWindow;
@@ -735,6 +745,7 @@ private:
         std::string toneId, modelId;
         fToneShown = !fCabPath.empty() && T3K::parseIrPath(fCabPath, toneId, modelId);
         if (!fToneShown) return;
+        showBlock();
         fToneModel = modelId;
         fToneMissing = !T3K::fileExists(fCabPath);
         if (!T3K::loadTone(toneId, fTone)) {   // a project from another computer: only the numbers are known
@@ -759,6 +770,27 @@ private:
     }
 
     std::string toneTitle() const { return fTone.title.empty() ? std::string("TONE3000 tone") : fTone.title; }
+
+    static double now()   // seconds
+    {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void showBlock() { fBlockAlpha = 1.0f; fBlockTime = now(); }
+
+    // the block of a loaded IR fades out when nobody looks at it. Messages never fade: they need an answer
+    void fadeBlock()
+    {
+        const double t = now(), dt = t - fFadeTime;
+        fFadeTime = t;
+        if (!fToneShown || dt > 1.0) return;
+        const bool hover = fOnBlock && t - fMouseTime < kMouseGone;
+        if (hover || fToneMissing || fWindow == kInfoWindow || fShownPhase != T3K::Link::kIdle) fBlockTime = t;
+        const bool show = t - fBlockTime < kBlockStay;
+        const float a = show ? std::min(1.0f, fBlockAlpha + (float)(dt / kBlockFadeIn))
+                             : std::max(0.0f, fBlockAlpha - (float)(dt / kBlockFadeOut));
+        if (a != fBlockAlpha) { fBlockAlpha = a; repaint(); }
+    }
 
     bool linkBusy() const
     {
@@ -789,6 +821,7 @@ private:
             return true;
         }
         if (!status && fToneShown && kBlock.has(x, y)) {
+            if (fBlockAlpha < 0.5f) { showBlock(); repaint(); return true; }   // faded out: only bring it back
             if (fToneMissing) { fT3k.clear(); fT3k.load(fTone.id, fToneModel); }   // get it again
             else { fWindow = kInfoWindow; fHover = -1; }
             repaint();
@@ -1053,7 +1086,16 @@ private:
                   12.0f, Color(220, 200, 160), ALIGN_RIGHT, kBlockAction.w);
             return;
         }
-        if (!fToneShown) return;
+        if (!fToneShown || fBlockAlpha <= 0.0f) return;
+        save();
+        globalAlpha(fBlockAlpha);
+        drawToneBlock(s);
+        restore();
+    }
+
+    void drawToneBlock(float s)
+    {
+        const Box& b = kBlock;
         panel(s, b, 6.0f, 0.9f);
         const Box pic = { b.x + 7.0f, b.y + 7.0f, 48.0f, 48.0f };
         tonePicture(s, pic);
