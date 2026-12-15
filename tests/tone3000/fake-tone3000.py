@@ -6,7 +6,7 @@
 import base64, hashlib, io, json, math, struct, sys, time, urllib.parse as up
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = int(sys.argv[1]); SITE = 'http://127.0.0.1:%d' % PORT
-KEY, BACK = 't3k_pub_', 'bassprismfree://callback'
+KEY, BACK = 't3k_pub_', 'bassprism://callback'
 ctl = {'pick': '', 'slow': '0'}; codes = {}; access = set(); refresh = set(); count = [0]
 
 def wav(n):

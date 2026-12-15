@@ -122,7 +122,7 @@ a huge choice of speaker cabinet IRs. Bass Prism is connected to it, so you can 
   One click (and a sign-in, if needed) downloads it again.
 - **Bass Prism Link** is the small helper that brings the sign-in back from your browser to the pedal.
   The Windows and Mac installers set it up. With the zip downloads: on Windows, double-click
-  `bass-prism-free-link.exe` once (keep it where it is); on Mac, see `INSTALL.txt`. Linux sets it up by itself.
+  `bass-prism-link.exe` once (keep it where it is); on Mac, see `INSTALL.txt`. Linux sets it up by itself.
 - Only the IRs you pick are downloaded. Each IR stays the work of its creator, under the licence shown in the
   details window; please respect it. Powered by [TONE3000](https://www.tone3000.com).
 

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Stand-in for the web browser: opens the pretend Select page, "picks" a tone at once, and hands the
-# bassprismfree:// answer to Bass Prism Link, the way a real browser does.
+# bassprism:// answer to Bass Prism Link, the way a real browser does.
 sleep "${T3K_PICK_DELAY:-0.5}"
 case "$1" in http://127.0.0.1*) ;; *) exit 0 ;; esac
 BACK="$(curl -s --noproxy '*' -o /dev/null -w '%{redirect_url}' "$1")"
-[ -n "$BACK" ] && exec /bin/sh "$XDG_DATA_HOME/hlg-audio-labs/bass-prism/TONE3000/bass-prism-free-link.sh" "$BACK"
+[ -n "$BACK" ] && exec /bin/sh "$XDG_DATA_HOME/hlg-audio-labs/bass-prism/TONE3000/bass-prism-link.sh" "$BACK"

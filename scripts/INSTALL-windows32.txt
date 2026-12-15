@@ -18,7 +18,7 @@ VST3
 
 3. Start your program and let it scan for new plugins. Bass Prism appears under Distortion.
 
-4. (For "Browse TONE3000" in the menu of the IR button) put "bass-prism-free-link.exe" in a folder where it can stay and
+4. (For "Browse TONE3000" in the menu of the IR button) put "bass-prism-link.exe" in a folder where it can stay and
    double-click it once. It sets up Bass Prism Link, which brings cabinet IRs from TONE3000 in your web
    browser into the pedal. If you move it later, double-click it again. Needs Windows 10 or newer.
 

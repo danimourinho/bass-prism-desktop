@@ -1,7 +1,7 @@
 // TONE3000 link for the pedal face: sign in, pick a cabinet IR on tone3000.com, download it, load it.
 // How it works, in short:
 //  1. "Browse TONE3000" opens the TONE3000 web page in the browser (the Select flow, cabinet IRs only).
-//  2. After the player picks an IR, the browser opens bassprismfree://callback?... The small "Bass Prism Link"
+//  2. After the player picks an IR, the browser opens bassprism://callback?... The small "Bass Prism Link"
 //     helper (installed with the plugin) catches that address and drops it in a file in the TONE3000 folder.
 //  3. The pedal face sees that file, signs in with the code in it, downloads the IR (with the curl program that
 //     comes with Windows 10, macOS and Linux), saves it in the TONE3000 folder and loads it as the cabinet.
@@ -19,7 +19,7 @@ namespace T3K {
 
 // TONE3000 app key for Bass Prism: the "publishable" key, which is safe to ship (the secret key never is).
 static const char* const kClientId = "t3k_pub_pBvWsrV6SRI0kTWK8LCXzsFgaNPzB6_2";
-static const char* const kRedirect = "bassprismfree://callback";
+static const char* const kRedirect = "bassprism://callback";
 #ifndef T3K_SITE
 # define T3K_SITE "https://www.tone3000.com"   // (the tests point this at a pretend server)
 #endif

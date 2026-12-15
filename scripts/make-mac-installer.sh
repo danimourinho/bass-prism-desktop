@@ -9,7 +9,7 @@ WORK=build/mac-installer
 rm -rf "$WORK" && mkdir -p "$WORK/vst3" "$WORK/clap" "$WORK/link" "$WORK/resources"
 cp -R "$SRC/bass-prism.vst3" "$WORK/vst3/"
 cp -R "$SRC/bass-prism.clap" "$WORK/clap/"
-cp -R "$SRC/Bass Prism Free Link.app" "$WORK/link/"
+cp -R "$SRC/Bass Prism Link.app" "$WORK/link/"
 
 # one small package per plugin format
 # (plus Bass Prism Link, the little helper for the TONE3000 button)

@@ -238,11 +238,11 @@ void openInBrowser(const std::string& url)
 }
 
 #ifdef _WIN32
-// the installer tells Windows to send bassprismfree:// addresses to bass-prism-free-link.exe
+// the installer tells Windows to send bassprism:// addresses to bass-prism-link.exe
 static bool linkInstalled()
 {
     HKEY k;
-    if (RegOpenKeyExW(HKEY_CLASSES_ROOT, L"bassprismfree\\shell\\open\\command", 0, KEY_READ, &k) != ERROR_SUCCESS) return false;
+    if (RegOpenKeyExW(HKEY_CLASSES_ROOT, L"bassprism\\shell\\open\\command", 0, KEY_READ, &k) != ERROR_SUCCESS) return false;
     RegCloseKey(k);
     return true;
 }
@@ -253,7 +253,7 @@ static bool linkInstalled()
 static bool macLinkReady()
 {
     const char* home = std::getenv("HOME");
-    const std::string tail = "/Library/Application Support/HLG Audio Labs/Bass Prism/Bass Prism Free Link.app";
+    const std::string tail = "/Library/Application Support/HLG Audio Labs/Bass Prism/Bass Prism Link.app";
     const std::string places[2] = { std::string(home ? home : "/nonexistent") + tail, tail };
     for (const std::string& app : places) {
         if (!fileExists(app + "/Contents/Info.plist")) continue;
@@ -273,10 +273,10 @@ static bool macLinkReady()
 static void setUpLinuxLink()
 {
     const std::string dir = dataDir();
-    const std::string script = dir + "/bass-prism-free-link.sh";
+    const std::string script = dir + "/bass-prism-link.sh";
     writeFile(script,
         "#!/bin/sh\n"
-        "# Bass Prism Link: catches bassprismfree:// addresses from the browser and hands them to Bass Prism.\n"
+        "# Bass Prism Link: catches bassprism:// addresses from the browser and hands them to Bass Prism.\n"
         "u=\"$1\"\n"
         "s=$(printf '%s' \"$u\" | sed -n 's/.*[?&]state=\\([A-Za-z0-9_-]*\\).*/\\1/p')\n"
         "[ -n \"$s\" ] || exit 0\n"
@@ -292,7 +292,7 @@ static void setUpLinuxLink()
     const char* home = std::getenv("HOME");
     const std::string apps = ((xdg && *xdg) ? std::string(xdg) : std::string(home ? home : "/tmp") + "/.local/share") + "/applications";
     makeDirs(apps);
-    writeFile(apps + "/bass-prism-free-link.desktop",
+    writeFile(apps + "/bass-prism-link.desktop",
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=Bass Prism Link\n"
@@ -300,9 +300,9 @@ static void setUpLinuxLink()
         "Exec=/bin/sh \"" + q + "\" %u\n"
         "NoDisplay=true\n"
         "Terminal=false\n"
-        "MimeType=x-scheme-handler/bassprismfree;\n");
+        "MimeType=x-scheme-handler/bassprism;\n");
     const char* argv[] = { "/bin/sh", "-c",
-        "xdg-mime default bass-prism-free-link.desktop x-scheme-handler/bassprismfree; "
+        "xdg-mime default bass-prism-link.desktop x-scheme-handler/bassprism; "
         "update-desktop-database \"$1\" 2>/dev/null; true", "sh", apps.c_str(), nullptr };
     runAndWait(argv);
 }
@@ -886,7 +886,7 @@ void Link::startWorker(int job, const std::string& a, const std::string& b, cons
     fWorker = std::thread(&Link::work, this, job, a, b, c);
 }
 
-// on the background thread. job 1: the browser answered (a = the bassprismfree:// address, b = PKCE verifier,
+// on the background thread. job 1: the browser answered (a = the bassprism:// address, b = PKCE verifier,
 // c = the IR wanted); job 2: download IR b of tone a with the saved sign-in.
 void Link::work(int job, std::string a, std::string b, std::string c)
 {

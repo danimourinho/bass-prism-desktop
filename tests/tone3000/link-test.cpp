@@ -32,7 +32,7 @@ int main()
 
     Link l;
     l.browse();
-    { std::ofstream((dataDir() + "/inbox/somebody-else.url").c_str()) << "bassprismfree://callback?code=x&state=somebody-else&tone_id=1"; }
+    { std::ofstream((dataDir() + "/inbox/somebody-else.url").c_str()) << "bassprism://callback?code=x&state=somebody-else&tone_id=1"; }
     check("sign in, pick and download", wait(l, 15) == Link::kDone);
     const std::string first = l.resultPath();
     std::string wav; readFile(first, wav);

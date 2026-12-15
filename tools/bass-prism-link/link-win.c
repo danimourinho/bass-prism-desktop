@@ -1,5 +1,5 @@
 // Bass Prism Link for Windows.
-// When the player picks a cabinet IR on tone3000.com, the browser opens a bassprismfree://callback?... address.
+// When the player picks a cabinet IR on tone3000.com, the browser opens a bassprism://callback?... address.
 // Windows starts this little program with that address; it drops the address in a file in the TONE3000 folder,
 // where the Bass Prism pedal face (inside the music program) picks it up. It has no window and stops at once.
 //
@@ -50,12 +50,12 @@ static int setUp(void)
     if (!GetModuleFileNameW(NULL, exe, MAX_PATH)) return 1;
     swprintf(cmd, MAX_PATH + 16, L"\"%ls\" \"%%1\"", exe);
     HKEY k;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\bassprismfree", 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) != ERROR_SUCCESS) return 1;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\bassprism", 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) != ERROR_SUCCESS) return 1;
     const wchar_t* name = L"URL:Bass Prism Link";
     RegSetValueExW(k, NULL, 0, REG_SZ, (const BYTE*)name, (DWORD)((wcslen(name) + 1) * sizeof(wchar_t)));
     RegSetValueExW(k, L"URL Protocol", 0, REG_SZ, (const BYTE*)L"", sizeof(wchar_t));
     RegCloseKey(k);
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\bassprismfree\\shell\\open\\command", 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) != ERROR_SUCCESS) return 1;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\bassprism\\shell\\open\\command", 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) != ERROR_SUCCESS) return 1;
     RegSetValueExW(k, NULL, 0, REG_SZ, (const BYTE*)cmd, (DWORD)((wcslen(cmd) + 1) * sizeof(wchar_t)));
     RegCloseKey(k);
     MessageBoxW(NULL, L"Bass Prism Link is set up.\n\nBrowse TONE3000 in Bass Prism can now bring cabinet IRs "
@@ -72,7 +72,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdLine, int show)
     if (!argv) return 1;
     if (argc < 2) return setUp();
     const wchar_t* url = argv[1];
-    if (_wcsnicmp(url, L"bassprismfree:", 14) != 0 || wcslen(url) > 8000) return 1;
+    if (_wcsnicmp(url, L"bassprism:", 10) != 0 || wcslen(url) > 8000) return 1;
     wchar_t state[130];
     if (!findState(url, state, 130)) return 1;
 
