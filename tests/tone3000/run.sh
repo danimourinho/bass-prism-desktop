@@ -9,4 +9,4 @@ python3 fake-tone3000.py "$PORT" & SERVER=$!
 trap 'kill $SERVER' EXIT
 sleep 1
 OUT="$(cd "$OUT" && pwd)"
-HOME="$OUT/home" XDG_DATA_HOME="$OUT/data" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 PATH="$(pwd)/bin:$PATH" "$OUT/link-test"
+HOME="$OUT/home" XDG_DATA_HOME="$OUT/data" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 PATH="$(pwd)/fake-browser:$PATH" "$OUT/link-test"
