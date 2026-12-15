@@ -1,15 +1,19 @@
 // Bass Prism pedal face for the desktop plugin.
 // It draws the same pictures as the MOD pedal face, and only moves the plugin's controls:
-// it never touches the sound engine.
+// it never touches the sound engine. The TONE3000 link (T3KLink.cpp) also lives here: the engine only gets a file path.
 #include "DistrhoUI.hpp"
 #include "BassPrismArt.hpp"
 #include "BassPrismPath.hpp"
+#include "T3KArt.hpp"
+#include "T3KLink.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
+#include <vector>
 
 START_NAMESPACE_DISTRHO
 
@@ -43,6 +47,31 @@ static const float kFeedHitX = 60.0f, kFeedHitY = 915.0f, kFeedHitW = 145.0f, kF
 static const float kCabOnX = 351.0f, kCabLowX = 396.0f, kCabIrX = 444.0f, kCabY = 936.0f, kCabSize = 36.0f;
 static const float kCabHitR = 17.0f;
 static const float kCabNameX = 398.0f, kCabNameY = 918.0f, kCabNameW = 118.0f;
+
+// TONE3000, on the empty part of the face above the blue beam: the "Browse TONE3000" button, and under it the block
+// that shows a TONE3000 IR (or what the link is doing)
+struct Box {
+    float x, y, w, h;
+    bool has(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
+};
+static const Box kT3kButton = { 338.0f, 92.0f, 178.0f, 29.0f };
+static const Box kBlock = { 338.0f, 126.0f, 178.0f, 90.0f };
+static const Box kBlockAction = { 448.0f, 194.0f, 64.0f, 20.0f };
+// the welcome window (shown before signing in)
+static const Box kSplash = { 36.0f, 300.0f, 468.0f, 330.0f };
+static const Box kSplashClose = { 470.0f, 306.0f, 28.0f, 28.0f };
+static const Box kSplashGo = { 175.0f, 530.0f, 190.0f, 40.0f };
+static const Box kSplashLink = { 110.0f, 586.0f, 320.0f, 24.0f };
+// the tone details window
+static const Box kInfo = { 24.0f, 222.0f, 492.0f, 590.0f };
+static const Box kInfoClose = { 482.0f, 228.0f, 28.0f, 28.0f };
+static const Box kInfoImage = { 42.0f, 278.0f, 140.0f, 140.0f };
+static const float kRowH = 24.0f;   // one IR in the MODEL list
+static const int kRows = 8;         // IRs shown at once
+static const Box kInfoList = { 42.0f, 518.0f, 456.0f, kRowH * kRows };
+static const Box kInfoView = { 42.0f, 762.0f, 160.0f, 34.0f };
+static const Box kInfoBrowse = { 210.0f, 762.0f, 166.0f, 34.0f };
+static const Box kInfoSignOut = { 384.0f, 762.0f, 114.0f, 34.0f };
 static const float kLedX = 493.5f, kLedY = 42.0f, kLedR = 12.0f;
 
 // control ranges (the same as the plugin's)
@@ -86,6 +115,8 @@ public:
         fCabOnImg = createImageFromMemory(BassPrismArt::cabonData, BassPrismArt::cabonSize, IMAGE_GENERATE_MIPMAPS);
         fCabLowImg = createImageFromMemory(BassPrismArt::cablowData, BassPrismArt::cablowSize, IMAGE_GENERATE_MIPMAPS);
         fIrDownImg = createImageFromMemory(BassPrismArt::irdownData, BassPrismArt::irdownSize, IMAGE_GENERATE_MIPMAPS);
+        fT3kLogo = createImageFromMemory(T3KArt::logoData, T3KArt::logoSize, IMAGE_GENERATE_MIPMAPS);
+        fT3kMark = createImageFromMemory(T3KArt::markData, T3KArt::markSize, IMAGE_GENERATE_MIPMAPS);
 
         // keep the pedal's shape when the window is resized
         setGeometryConstraints(DISTRHO_UI_DEFAULT_WIDTH / 2, DISTRHO_UI_DEFAULT_HEIGHT / 2, true, false);
@@ -112,9 +143,36 @@ protected:
         loadCab(filename);
     }
 
+    // a few times a second: the TONE3000 link checks for the browser's answer and for finished downloads
+    void uiIdle() override
+    {
+        fT3k.idle();
+        const T3K::Link::Phase ph = fT3k.phase();
+        if (ph == T3K::Link::kDone) {
+            const std::string path = fT3k.resultPath();
+            fT3k.clear();
+            fShownPhase = T3K::Link::kIdle; fShownMsg.clear();
+            loadCab(path.c_str());
+            return;
+        }
+        const std::string msg = fT3k.message();
+        if (ph != fShownPhase || msg != fShownMsg) { fShownPhase = ph; fShownMsg = msg; repaint(); }
+    }
+
     void onNanoDisplay() override
     {
         const float s = scale();
+
+        if (fToneImgDirty) {
+            fToneImgDirty = false;
+            fToneImg.reset();
+            if (!fToneImgBytes.empty()) {
+                fToneImg.reset(new NanoImage(createImageFromMemory((const uchar*)fToneImgBytes.data(), (uint)fToneImgBytes.size(),
+                                                                   IMAGE_GENERATE_MIPMAPS)));
+                if (!fToneImg->isValid()) fToneImg.reset();   // a picture kind the pedal cannot show
+            }
+            fToneImgBytes.clear();
+        }
 
         // the face
         beginPath();
@@ -180,12 +238,22 @@ protected:
             fill();
         }
         drawCabName(s);
+
+        drawT3kButton(s);
+        drawT3kBlock(s);
+        if (fWindow == kSplashWindow) drawSplash(s);
+        else if (fWindow == kInfoWindow) drawInfo(s);
     }
 
     bool onMouse(const MouseEvent& ev) override
     {
         const float s = scale();
         const float mx = ev.pos.getX() / s, my = ev.pos.getY() / s;
+        // a TONE3000 window is open: it takes every click
+        if (fWindow != kNoWindow) {
+            if (ev.press && ev.button == 1) clickWindow(mx, my);
+            return true;
+        }
         const bool onIr = onCab(mx, my, kCabIrX, kCabY)
                        || inside(mx, my, kCabNameX - kCabNameW / 2, kCabNameY - 7.0f, kCabNameW, 13.0f);
         // right-click on IR (or on the file name): take the cabinet file out
@@ -211,6 +279,8 @@ protected:
             }
             return false;
         }
+
+        if (fEdit < 0 && clickT3k(mx, my)) return true;
 
         const int hit = knobAt(mx, my);
 
@@ -251,6 +321,7 @@ protected:
     // drag up or down to turn a knob; hold Shift (or Ctrl) for fine moves
     bool onMotion(const MotionEvent& ev) override
     {
+        if (fWindow != kNoWindow) return true;
         if (fDrag < 0) {
             // not turning anything: just follow which knob the mouse is over
             const int h = knobAt(ev.pos.getX() / scale(), ev.pos.getY() / scale());
@@ -274,6 +345,7 @@ protected:
     // typing a number: digits, minus, dot (or comma); Enter keeps it, Esc cancels, Backspace deletes
     bool onKeyboard(const KeyboardEvent& ev) override
     {
+        if (fWindow != kNoWindow && ev.press && ev.key == kKeyEscape) { fWindow = kNoWindow; repaint(); return true; }
         if (fEdit < 0) return false;
         if (!ev.press) return true;
         const uint k = ev.key;
@@ -299,6 +371,13 @@ protected:
     // the mouse wheel turns a knob a little; hold Shift (or Ctrl) for very small steps
     bool onScroll(const ScrollEvent& ev) override
     {
+        if (fWindow == kInfoWindow) {   // scroll the MODEL list
+            const int maxTop = std::max(0, (int)fTone.models.size() - kRows);
+            fListTop = std::max(0, std::min(maxTop, fListTop - (ev.delta.getY() > 0 ? 1 : -1)));
+            repaint();
+            return true;
+        }
+        if (fWindow != kNoWindow) return true;
         const float s = scale();
         const float mx = ev.pos.getX() / s, my = ev.pos.getY() / s;
         for (const KnobSpot& k : kKnobs) {
@@ -315,6 +394,20 @@ protected:
 private:
     float fValues[kParameterCount];
     NanoImage fBg, fKnob, fFoot, fRocker, fCabOnImg, fCabLowImg, fIrDownImg;
+    // TONE3000
+    T3K::Link fT3k;
+    NanoImage fT3kLogo, fT3kMark;              // official TONE3000 logo and T3K mark
+    std::unique_ptr<NanoImage> fToneImg;       // the picture of the TONE3000 tone that is loaded
+    std::string fToneImgBytes;                 // ...its file, waiting to be turned into a picture
+    bool fToneImgDirty = false;
+    T3K::ToneInfo fTone;
+    std::string fToneModel;                    // the IR (model) of that tone that is loaded
+    bool fToneShown = false;                   // the cabinet file came from TONE3000
+    bool fToneMissing = false;                 // ...but it is not on this computer (project from another computer)
+    enum { kNoWindow, kSplashWindow, kInfoWindow } fWindow = kNoWindow;
+    int fListTop = 0;                          // first IR shown in the MODEL list
+    T3K::Link::Phase fShownPhase = T3K::Link::kIdle;
+    std::string fShownMsg;
     std::string fCabPath, fCabLabel = "no IR loaded";   // the cabinet file (full path), and the name shown on the face
     bool fIrDown = false;              // IR button held down
     int fDrag = -1;
@@ -373,6 +466,7 @@ private:
             if (!opened) fCabLabel = "IR file not found";
             else if (!wav) fCabLabel = "IR not loaded";
         }
+        updateTone();
         repaint();
     }
 
@@ -610,6 +704,367 @@ private:
         textAlign(ALIGN_CENTER | ALIGN_MIDDLE);
         fillColor(muted ? Color(255, 255, 255) : Color(200, 194, 180, 0.85f));
         text(cx, cy + 0.5f * s, "M", nullptr);
+    }
+
+    // ---------------------------------------------------------------- TONE3000
+
+    // the cabinet file changed: is it an IR from TONE3000? Then read what we know about its tone.
+    void updateTone()
+    {
+        std::string toneId, modelId;
+        fToneShown = !fCabPath.empty() && T3K::parseIrPath(fCabPath, toneId, modelId);
+        if (!fToneShown) return;
+        fToneModel = modelId;
+        fToneMissing = !T3K::fileExists(fCabPath);
+        if (!T3K::loadTone(toneId, fTone)) {   // a project from another computer: only the numbers are known
+            fTone = T3K::ToneInfo();
+            fTone.id = toneId;
+        }
+        // the picture is made at the next drawing (pictures can only be made while the face is drawing)
+        fToneImgBytes.clear();
+        if (fTone.imagePath.empty() || !T3K::readFile(fTone.imagePath, fToneImgBytes, 16u << 20)) fToneImgBytes.clear();
+        fToneImgDirty = true;
+        const std::string name = modelName();
+        if (!name.empty() && !fToneMissing) fCabLabel = name;
+        fListTop = 0;
+        for (size_t i = 0; i < fTone.models.size(); ++i)
+            if (fTone.models[i].first == fToneModel) fListTop = std::max(0, std::min((int)i - 3, (int)fTone.models.size() - kRows));
+    }
+
+    std::string modelName() const
+    {
+        for (const auto& m : fTone.models) if (m.first == fToneModel) return m.second;
+        return std::string();
+    }
+
+    std::string toneTitle() const { return fTone.title.empty() ? std::string("TONE3000 tone") : fTone.title; }
+
+    bool linkBusy() const
+    {
+        const T3K::Link::Phase ph = fT3k.phase();
+        return ph == T3K::Link::kBrowser || ph == T3K::Link::kWorking;
+    }
+
+    void startBrowse()
+    {
+        if (fT3k.phase() == T3K::Link::kBrowser) fT3k.cancel();   // open the browser again
+        if (!T3K::signedIn()) { fWindow = kSplashWindow; fHover = -1; repaint(); return; }   // welcome window first
+        fT3k.clear();
+        fT3k.browse();
+        repaint();
+    }
+
+    // clicks on the face's TONE3000 parts; true = handled
+    bool clickT3k(float x, float y)
+    {
+        if (kT3kButton.has(x, y)) { startBrowse(); return true; }
+        const T3K::Link::Phase ph = fT3k.phase();
+        const bool status = ph == T3K::Link::kBrowser || ph == T3K::Link::kWorking
+                         || (ph == T3K::Link::kFailed && !fT3k.message().empty());
+        if (status && kBlock.has(x, y)) {
+            if (kBlockAction.has(x, y)) {
+                if (ph == T3K::Link::kFailed) fT3k.clear(); else fT3k.cancel();
+                repaint();
+            }
+            return true;
+        }
+        if (!status && fToneShown && kBlock.has(x, y)) {
+            if (fToneMissing) { fT3k.clear(); fT3k.load(fTone.id, fToneModel); }   // get it again
+            else { fWindow = kInfoWindow; fHover = -1; }
+            repaint();
+            return true;
+        }
+        return false;
+    }
+
+    void clickWindow(float x, float y)
+    {
+        if (fWindow == kSplashWindow) {
+            if (kSplashClose.has(x, y)) fWindow = kNoWindow;
+            else if (kSplashGo.has(x, y)) { fWindow = kNoWindow; fT3k.clear(); fT3k.browse(); }
+            else if (kSplashLink.has(x, y)) T3K::openInBrowser(T3K::kSite);
+            else if (!kSplash.has(x, y)) fWindow = kNoWindow;
+            repaint();
+            return;
+        }
+        if (kInfoClose.has(x, y) || !kInfo.has(x, y)) { fWindow = kNoWindow; repaint(); return; }
+        if (kInfoView.has(x, y)) {
+            const std::string url = fTone.url.compare(0, 8, "https://") == 0 ? fTone.url : std::string(T3K::kSite);
+            T3K::openInBrowser(url);
+            return;
+        }
+        if (kInfoBrowse.has(x, y)) { fWindow = kNoWindow; startBrowse(); return; }
+        if (kInfoSignOut.has(x, y) && T3K::signedIn()) { T3K::signOut(); repaint(); return; }
+        if (kInfoList.has(x, y) && !linkBusy()) {
+            const int row = fListTop + (int)((y - kInfoList.y) / kRowH);
+            if (row >= 0 && row < (int)fTone.models.size() && fTone.models[(size_t)row].first != fToneModel) {
+                fT3k.clear();
+                fT3k.load(fTone.id, fTone.models[(size_t)row].first);
+                repaint();
+            }
+        }
+    }
+
+    // a text cut with "..." to fit maxW (with the font already set)
+    std::string fitText(const std::string& in, float maxW)
+    {
+        std::string t = in;
+        Rectangle<float> b;
+        textBounds(0, 0, t.c_str(), nullptr, b);
+        bool cut = false;
+        while (b.getWidth() > maxW && !t.empty()) {
+            do { const unsigned char c = (unsigned char)t.back(); t.pop_back(); if ((c & 0xC0) != 0x80) break; } while (!t.empty());
+            cut = true;
+            textBounds(0, 0, (t + "\xE2\x80\xA6").c_str(), nullptr, b);
+        }
+        return cut ? t + "\xE2\x80\xA6" : t;
+    }
+
+    void label(float s, float x, float y, const std::string& t, float size, const Color& c, int align, float maxW)
+    {
+        fontFace(NANOVG_DEJAVU_SANS_TTF);
+        fontSize(size * s);
+        textLetterSpacing(0.0f);
+        textAlign(align | ALIGN_MIDDLE);
+        fillColor(c);
+        const std::string f = fitText(t, maxW * s);
+        text(x * s, y * s, f.c_str(), nullptr);
+    }
+
+    // a picture fitted inside a box, keeping its shape (align: 0 left, 1 centre, 2 right); returns its width
+    float drawFitted(const NanoImage& img, float x, float y, float w, float h, int align)
+    {
+        const Size<uint> sz = img.getSize();
+        if (!img.isValid() || sz.getWidth() == 0 || sz.getHeight() == 0) return 0.0f;
+        const float k = std::min(w / sz.getWidth(), h / sz.getHeight());
+        const float dw = sz.getWidth() * k, dh = sz.getHeight() * k;
+        const float dx = align == 1 ? x + (w - dw) / 2 : align == 2 ? x + w - dw : x, dy = y + (h - dh) / 2;
+        beginPath();
+        rect(dx, dy, dw, dh);
+        fillPaint(imagePattern(dx, dy, dw, dh, 0, img, 1.0f));
+        fill();
+        return dw;
+    }
+
+    // the T3K mark (official file), h tall; returns its width. A plain stand-in only if the file is missing.
+    float drawMark(float s, float x, float y, float h)
+    {
+        if (fT3kMark.isValid()) return drawFitted(fT3kMark, x * s, y * s, h * 3.0f * s, h * s, 0) / s;
+        label(s, x, y + h / 2, "T3K", h * 0.9f, Color(250, 220, 60), ALIGN_LEFT, h * 3.0f);
+        return h * 2.0f;
+    }
+
+    float drawLogo(float s, float x, float y, float h, int align, float maxW)
+    {
+        if (fT3kLogo.isValid()) return drawFitted(fT3kLogo, x * s, y * s, maxW * s, h * s, align) / s;
+        label(s, align == 1 ? x + maxW / 2 : x, y + h / 2, "TONE3000", h * 0.9f, Color(250, 220, 60), align == 1 ? ALIGN_CENTER : ALIGN_LEFT, maxW);
+        return h * 5.0f;
+    }
+
+    void panel(float s, const Box& b, float radius, float alpha)
+    {
+        beginPath();
+        roundedRect(b.x * s, b.y * s, b.w * s, b.h * s, radius * s);
+        fillColor(Color(16, 16, 18, alpha));
+        fill();
+        strokeColor(Color(200, 182, 148, 0.45f));
+        strokeWidth(1.0f * s);
+        stroke();
+    }
+
+    void button(float s, const Box& b, const char* t, bool strong)
+    {
+        beginPath();
+        roundedRect(b.x * s, b.y * s, b.w * s, b.h * s, b.h / 2 * s);
+        fillColor(strong ? Color(232, 222, 200, 0.95f) : Color(30, 30, 33, 0.95f));
+        fill();
+        strokeColor(Color(200, 182, 148, strong ? 0.9f : 0.55f));
+        strokeWidth(1.0f * s);
+        stroke();
+        label(s, b.x + b.w / 2, b.y + b.h / 2 + 0.5f, t, strong ? 14.0f : 12.0f, strong ? Color(20, 20, 22) : Color(232, 222, 200), ALIGN_CENTER, b.w - 10.0f);
+    }
+
+    void closeCross(float s, const Box& b)
+    {
+        const float cx = (b.x + b.w / 2) * s, cy = (b.y + b.h / 2) * s, r = 6.0f * s;
+        beginPath();
+        moveTo(cx - r, cy - r); lineTo(cx + r, cy + r);
+        moveTo(cx + r, cy - r); lineTo(cx - r, cy + r);
+        strokeColor(Color(232, 222, 200, 0.85f));
+        strokeWidth(1.6f * s);
+        stroke();
+    }
+
+    // the tone picture, filling a rounded square (a dark square with the T3K mark if there is no picture)
+    void tonePicture(float s, const Box& b)
+    {
+        beginPath();
+        roundedRect(b.x * s, b.y * s, b.w * s, b.h * s, 4.0f * s);
+        if (fToneImg && fToneImg->isValid()) {
+            const Size<uint> sz = fToneImg->getSize();
+            const float k = std::max(b.w / sz.getWidth(), b.h / sz.getHeight());
+            const float dw = sz.getWidth() * k, dh = sz.getHeight() * k;
+            fillPaint(imagePattern((b.x + (b.w - dw) / 2) * s, (b.y + (b.h - dh) / 2) * s, dw * s, dh * s, 0, *fToneImg, 1.0f));
+            fill();
+        } else {
+            fillColor(Color(38, 38, 42));
+            fill();
+            const float h = b.h * 0.22f;
+            drawMark(s, b.x + (b.w - h * 2.9f) / 2, b.y + (b.h - h) / 2, h);
+        }
+    }
+
+    // "Browse TONE3000" (the T3K mark: it opens the TONE3000 Select page)
+    void drawT3kButton(float s)
+    {
+        const Box& b = kT3kButton;
+        beginPath();
+        roundedRect(b.x * s, b.y * s, b.w * s, b.h * s, b.h / 2 * s);
+        fillColor(Color(14, 14, 15, 0.88f));
+        fill();
+        strokeColor(Color(200, 182, 148, 0.5f));
+        strokeWidth(1.0f * s);
+        stroke();
+        const float mh = 11.0f, mw = drawMark(s, b.x + 12.0f, b.y + (b.h - mh) / 2, mh);
+        label(s, b.x + 12.0f + mw + 7.0f, b.y + b.h / 2 + 0.5f, "BROWSE TONE3000", 11.5f, Color(232, 222, 200), ALIGN_LEFT,
+              b.w - mw - 24.0f);
+    }
+
+    // a text on several lines
+    void paragraph(float s, float x, float y, float w, const std::string& t, float size, float lineHeight, const Color& c, int align)
+    {
+        fontFace(NANOVG_DEJAVU_SANS_TTF);
+        fontSize(size * s);
+        textLetterSpacing(0.0f);
+        textLineHeight(lineHeight);
+        textAlign(align | ALIGN_TOP);
+        fillColor(c);
+        textBox(x * s, y * s, w * s, t.c_str(), nullptr);
+    }
+
+    std::string toneKind() const
+    {
+        return fTone.gear + (fTone.gear.empty() || fTone.format.empty() ? "" : " \xC2\xB7 ") + fTone.format;
+    }
+
+    // under the button: what the link is doing, or the TONE3000 IR that is loaded
+    void drawT3kBlock(float s)
+    {
+        const T3K::Link::Phase ph = fT3k.phase();
+        const std::string msg = fT3k.message();
+        const Box& b = kBlock;
+        if (linkBusy() || (ph == T3K::Link::kFailed && !msg.empty())) {
+            panel(s, b, 6.0f, 0.92f);
+            paragraph(s, b.x + 10.0f, b.y + 9.0f, b.w - 20.0f, ph == T3K::Link::kWorking ? msg + "..." : msg, 12.0f, 1.2f,
+                      ph == T3K::Link::kFailed ? Color(240, 170, 140) : Color(232, 222, 200), ALIGN_LEFT);
+            label(s, kBlockAction.x + kBlockAction.w - 5.0f, kBlockAction.y + kBlockAction.h / 2, ph == T3K::Link::kFailed ? "OK" : "CANCEL",
+                  12.0f, Color(220, 200, 160), ALIGN_RIGHT, kBlockAction.w);
+            return;
+        }
+        if (!fToneShown) return;
+        panel(s, b, 6.0f, 0.9f);
+        const Box pic = { b.x + 7.0f, b.y + 7.0f, 48.0f, 48.0f };
+        tonePicture(s, pic);
+        const float tx = pic.x + pic.w + 8.0f, tw = b.x + b.w - tx - 7.0f, lx = pic.x, lw = b.w - 14.0f;
+        drawMark(s, tx, b.y + 8.0f, 10.0f);   // this IR comes from TONE3000
+        label(s, tx, b.y + 30.0f, toneTitle(), 12.5f, Color(240, 232, 214), ALIGN_LEFT, tw);
+        label(s, tx, b.y + 47.0f, toneKind(), 11.0f, Color(200, 182, 148), ALIGN_LEFT, tw);
+        if (fToneMissing) {
+            label(s, lx, b.y + 67.0f, "Not on this computer:", 11.0f, Color(240, 170, 140), ALIGN_LEFT, lw);
+            label(s, lx, b.y + 81.0f, "click to get it", 11.0f, Color(240, 170, 140), ALIGN_LEFT, lw);
+            return;
+        }
+        if (!fTone.creator.empty()) label(s, lx, b.y + 67.0f, "by " + fTone.creator, 11.0f, Color(214, 206, 190), ALIGN_LEFT, lw);
+        label(s, lx, b.y + 81.0f, "Details and more IRs \xE2\x80\xBA", 11.0f, Color(180, 172, 158), ALIGN_LEFT, lw);
+    }
+
+    void scrim(float s)
+    {
+        beginPath();
+        rect(0, 0, kFaceW * s, kFaceH * s);
+        fillColor(Color(0, 0, 0, 0.62f));
+        fill();
+    }
+
+    // the welcome window, shown before the first sign-in (TONE3000's partnership screen)
+    void drawSplash(float s)
+    {
+        scrim(s);
+        const Box& b = kSplash;
+        panel(s, b, 8.0f, 0.97f);
+        closeCross(s, kSplashClose);
+        const float cx = b.x + b.w / 2, rowY = b.y + 62.0f;
+        label(s, cx - 18.0f, rowY, "BASS PRISM", 22.0f, Color(232, 222, 200), ALIGN_RIGHT, 190.0f);
+        label(s, cx, rowY, "\xC3\x97", 18.0f, Color(200, 182, 148), ALIGN_CENTER, 20.0f);
+        drawLogo(s, cx + 18.0f, rowY - 13.0f, 26.0f, 0, 190.0f);
+        paragraph(s, b.x + 34.0f, b.y + 104.0f, b.w - 68.0f,
+                  "Bass Prism has partnered with TONE3000 to give you access to a huge library of cabinet IRs, "
+                  "shared by players around the world. Sign in on TONE3000, pick a cabinet, and it loads straight "
+                  "into the pedal.", 15.0f, 1.35f, Color(226, 218, 200), ALIGN_CENTER);
+        button(s, kSplashGo, "CONTINUE", true);
+        label(s, cx, kSplashLink.y + kSplashLink.h / 2, "Powered by TONE3000  \xC2\xB7  tone3000.com", 12.5f,
+              Color(200, 182, 148, 0.9f), ALIGN_CENTER, kSplashLink.w);
+    }
+
+    // the tone details window: picture, name, kind, creator, licence, description, and the MODEL list to switch IRs
+    void drawInfo(float s)
+    {
+        scrim(s);
+        const Box& b = kInfo;
+        panel(s, b, 8.0f, 0.97f);
+        closeCross(s, kInfoClose);
+        drawLogo(s, kInfoImage.x, b.y + 18.0f, 24.0f, 0, 200.0f);
+        tonePicture(s, kInfoImage);
+
+        const float x = kInfoImage.x + kInfoImage.w + 16.0f, w = kInfoList.x + kInfoList.w - x;
+        label(s, x, 294.0f, toneTitle(), 18.0f, Color(240, 232, 214), ALIGN_LEFT, w);
+        label(s, x, 322.0f, toneKind(), 14.0f, Color(200, 182, 148), ALIGN_LEFT, w);
+        if (!fTone.creator.empty()) label(s, x, 346.0f, "by " + fTone.creator, 14.0f, Color(226, 218, 200), ALIGN_LEFT, w);
+        if (!fTone.license.empty()) label(s, x, 370.0f, "Licence: " + T3K::formatLabel(fTone.license), 13.0f, Color(180, 172, 158), ALIGN_LEFT, w);
+        if (!fTone.description.empty()) {
+            save();
+            scissor(kInfoList.x * s, 428.0f * s, kInfoList.w * s, 50.0f * s);   // at most three lines
+            paragraph(s, kInfoList.x, 429.0f, kInfoList.w, fTone.description, 13.0f, 1.1f, Color(200, 194, 182), ALIGN_LEFT);
+            restore();
+        }
+
+        // MODEL: every IR of this tone; click one to load it
+        const Box& l = kInfoList;
+        const int count = (int)fTone.models.size();
+        label(s, l.x, l.y - 13.0f, "MODEL", 13.0f, Color(200, 182, 148), ALIGN_LEFT, 100.0f);
+        if (count > kRows)
+            label(s, l.x + l.w, l.y - 13.0f, std::to_string(count) + " IRs: scroll for more", 12.0f, Color(180, 172, 158), ALIGN_RIGHT, 260.0f);
+        beginPath();
+        rect(l.x * s, l.y * s, l.w * s, l.h * s);
+        fillColor(Color(8, 8, 9, 0.9f));
+        fill();
+        strokeColor(Color(200, 182, 148, 0.3f));
+        strokeWidth(1.0f * s);
+        stroke();
+        for (int r = 0; r < kRows && fListTop + r < count; ++r) {
+            const int i = fListTop + r;
+            const bool cur = fTone.models[(size_t)i].first == fToneModel;
+            const float ry = l.y + r * kRowH;
+            if (cur) {
+                beginPath();
+                rect((l.x + 1.0f) * s, (ry + 1.0f) * s, (l.w - 2.0f) * s, (kRowH - 2.0f) * s);
+                fillColor(Color(200, 182, 148, 0.25f));
+                fill();
+            }
+            const std::string& name = fTone.models[(size_t)i].second;
+            label(s, l.x + 10.0f, ry + kRowH / 2 + 0.5f, name.empty() ? "IR " + std::to_string(i + 1) : name, 13.5f,
+                  cur ? Color(250, 242, 224) : Color(214, 206, 190), ALIGN_LEFT, l.w - 20.0f);
+        }
+
+        // what the link is doing (a new IR on its way, or a problem)
+        const std::string msg = fT3k.message();
+        if (!msg.empty())
+            label(s, l.x, l.y + l.h + 24.0f, msg, 13.0f,
+                  fT3k.phase() == T3K::Link::kFailed ? Color(240, 170, 140) : Color(226, 218, 200), ALIGN_LEFT, l.w);
+
+        button(s, kInfoView, "VIEW ON TONE3000", false);
+        button(s, kInfoBrowse, "BROWSE TONE3000", false);
+        if (T3K::signedIn()) button(s, kInfoSignOut, "SIGN OUT", false);
     }
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BassPrismUI)

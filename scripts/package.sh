@@ -13,7 +13,9 @@ case "$1" in
         rm -rf "$OUT" && mkdir -p "$OUT/VST2" "$OUT/VST3"
         cp bin/bass-prism-vst.dll "$OUT/VST2/bass-prism.dll"
         cp bin/bass-prism.vst3/Contents/x86-win/bass-prism.vst3 "$OUT/VST3/bass-prism.vst3"
+        cp bin/bass-prism-free-link.exe "$OUT/bass-prism-free-link.exe"
         cp LICENSE "$OUT/LICENSE.txt"
+        cp THIRD-PARTY.txt "$OUT/THIRD-PARTY.txt"
         cp scripts/INSTALL-windows32.txt "$OUT/INSTALL.txt"
         echo "packaged into $OUT"
         ls -R "$OUT"
@@ -32,7 +34,11 @@ if [ "$1" = macos ]; then
         lipo "$f" -verify_arch x86_64 arm64
     done
 fi
+# Bass Prism Link: the little helper for the TONE3000 button (Linux needs none)
+[ "$1" = windows ] && cp bin/bass-prism-free-link.exe "$OUT/bass-prism-free-link.exe"
+[ "$1" = macos ] && cp -R "bin/Bass Prism Free Link.app" "$OUT/"
 cp LICENSE "$OUT/LICENSE.txt"
+cp THIRD-PARTY.txt "$OUT/THIRD-PARTY.txt"
 cp "scripts/INSTALL-$1.txt" "$OUT/INSTALL.txt"
 echo "packaged into $OUT"
 ls -R "$OUT"

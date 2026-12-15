@@ -6,6 +6,10 @@ Bass Prism by HLG Audio Labs - Windows (64-bit)
        C:\Program Files\Common Files\CLAP\
 3. Restart your music program and let it scan for new plugins.
    Bass Prism appears under HLG Audio Labs, as a distortion effect.
+4. (For the BROWSE TONE3000 button) put "bass-prism-free-link.exe" in a folder where it can stay
+   (for example next to your plugins) and double-click it once. It sets up Bass Prism Link, which brings
+   cabinet IRs from TONE3000 in your web browser into the pedal. If you move it later, double-click it again.
+   (The installer, Bass-Prism-1.3-Setup.exe, does all of this for you.)
 
 Bass Prism is mono in, mono out. Put it on a mono bass track (DI or already distorted).
-Free software, MIT licence.
+Free software, MIT licence (see LICENSE.txt and THIRD-PARTY.txt).
