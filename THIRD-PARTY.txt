@@ -196,7 +196,7 @@ from Tavmjong Bah. For further information, contact: tavmjong @ free
 ================================================================
 TONE3000 logo and T3K mark
 ================================================================
-The TONE3000 logo and T3K mark shown by the BROWSE TONE3000 button belong to TONE3000
+The TONE3000 logo and T3K mark shown in the pedal belong to TONE3000
 (https://www.tone3000.com). They are used as TONE3000 asks for apps connected to it, and they are
 not covered by Bass Prism's MIT licence. Cabinet IRs downloaded from TONE3000 belong to their
 creators and keep the licence shown with them.

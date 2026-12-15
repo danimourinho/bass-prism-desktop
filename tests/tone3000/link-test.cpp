@@ -68,6 +68,22 @@ int main()
     for (int i = 0; i < 150; ++i) { Link x; x.load("4242", "908"); usleep((i * 1117) % 60000); }
     check("pedal closed 150 times during downloads", true);
 
+    // the IR menu: own files are copied into the IRs folder, next to the TONE3000 ones
+    const std::string home = getenv("HOME");
+    const std::string mine = home + "/Caf\xC3\xA9 cab.WAV";
+    { std::ofstream f(mine.c_str()); f << wav; }
+    const std::string kept = addToLibrary(mine);
+    check("own file is copied to the IRs folder", kept == libraryDir() + "/Caf\xC3\xA9 cab.wav" && fileExists(kept) && fileExists(mine));
+    check("the same file is not copied twice", addToLibrary(mine) == kept && addToLibrary(kept) == kept && addToLibrary(first) == first);
+    { std::ofstream f(mine.c_str()); f << wav << "x"; }
+    check("another file with the same name keeps both", addToLibrary(mine) == libraryDir() + "/Caf\xC3\xA9 cab (2).wav");
+    { std::ofstream f((home + "/notes.wav").c_str()); f << "this is not a WAV file, whatever its name says, so it must stay out"; }
+    check("a file that is not a WAV is not copied", addToLibrary(home + "/notes.wav").empty());
+    const std::vector<IrItem> all = listIrs();
+    bool named = false;
+    for (const IrItem& i : all) if (i.name == "57 edge of cone" && i.tone == "Vintage 8x10 Fridge" && i.path == first) named = true;
+    check("the list has own files first, then TONE3000 with names", all.size() > 4 && all[0].path == kept && all[1].tone.empty() && !all[2].tone.empty() && named);
+
     signOut();
     check("sign out", !signedIn());
     printf(fails ? "RESULT: %d FAILED\n" : "RESULT: ALL OK\n", fails);

@@ -6,6 +6,7 @@
 #endif
 #include "T3KLink.hpp"
 #include "T3KCore.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +20,7 @@
 # include <direct.h>
 #else
 # include <cerrno>
+# include <dirent.h>
 # include <fcntl.h>
 # include <signal.h>
 # include <spawn.h>
@@ -636,6 +638,88 @@ bool parseIrPath(const std::string& path, std::string& toneId, std::string& mode
     toneId = safeId(parts[parts.size() - 2]);
     modelId = safeId(file.substr(0, file.size() - 4));
     return !toneId.empty() && !modelId.empty();
+}
+
+// ---------------------------------------------------------------- the IRs on this computer
+
+std::string libraryDir()
+{
+    const std::string d = dataDir();   // .../Bass Prism/TONE3000 -> .../Bass Prism/IRs
+    const std::string lib = d.substr(0, d.find_last_of("/\\") + 1) + "IRs";
+    makeDirs(lib);
+    return lib;
+}
+
+// the names in a folder (hidden ones left out)
+static std::vector<std::string> namesIn(const std::string& dir)
+{
+    std::vector<std::string> out;
+#ifdef _WIN32
+    WIN32_FIND_DATAW fd;
+    const HANDLE h = FindFirstFileW(wide(dir + "\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return out;
+    do { const std::string n = narrow(fd.cFileName); if (!n.empty() && n[0] != '.') out.push_back(n); } while (FindNextFileW(h, &fd));
+    FindClose(h);
+#else
+    DIR* const d = opendir(dir.c_str());
+    if (!d) return out;
+    while (const dirent* e = readdir(d)) if (e->d_name[0] != '.') out.push_back(e->d_name);
+    closedir(d);
+#endif
+    return out;
+}
+
+static std::string lower(std::string s)
+{
+    for (char& c : s) if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+    return s;
+}
+
+static bool isWavName(const std::string& n) { return n.size() > 4 && lower(n.substr(n.size() - 4)) == ".wav"; }
+
+std::vector<IrItem> listIrs()
+{
+    std::vector<IrItem> own, tones;
+    const std::string lib = libraryDir(), irs = dataDir() + kSep + "irs";
+    for (const std::string& n : namesIn(lib))
+        if (isWavName(n)) own.push_back({ lib + kSep + n, n.substr(0, n.size() - 4), std::string() });
+    for (const std::string& id : namesIn(irs)) {
+        ToneInfo t;
+        loadTone(id, t);
+        for (const std::string& n : namesIn(irs + kSep + id)) {
+            if (!isWavName(n)) continue;
+            IrItem it { irs + kSep + id + kSep + n, n.substr(0, n.size() - 4), t.title.empty() ? std::string("TONE3000") : t.title };
+            for (const auto& m : t.models) if (m.first == it.name && !m.second.empty()) { it.name = m.second; break; }
+            tones.push_back(it);
+        }
+    }
+    auto byName = [](const IrItem& a, const IrItem& b) {
+        const std::string ta = lower(a.tone), tb = lower(b.tone);
+        return ta != tb ? ta < tb : lower(a.name) < lower(b.name);
+    };
+    std::sort(own.begin(), own.end(), byName);
+    std::sort(tones.begin(), tones.end(), byName);
+    own.insert(own.end(), tones.begin(), tones.end());
+    return own;
+}
+
+std::string addToLibrary(const std::string& path)
+{
+    const size_t cut = path.find_last_of("/\\");
+    const std::string dir = cut == std::string::npos ? std::string() : path.substr(0, cut), lib = libraryDir();
+    std::string toneId, modelId;
+    if (dir == lib || parseIrPath(path, toneId, modelId)) return path;   // already one of ours
+    std::string data, there;
+    if (!readFile(path, data) || data.size() < 44 || data.compare(0, 4, "RIFF") != 0 || data.compare(8, 4, "WAVE") != 0) return std::string();
+    std::string stem = cut == std::string::npos ? path : path.substr(cut + 1);
+    if (isWavName(stem)) stem.resize(stem.size() - 4);
+    if (stem.empty() || stem[0] == '.') stem = "IR " + stem;
+    for (int i = 1; i < 1000; ++i) {   // another file with this name: "name (2)", "name (3)"...
+        const std::string to = lib + kSep + stem + (i > 1 ? " (" + std::to_string(i) + ")" : std::string()) + ".wav";
+        if (!fileExists(to)) return writeFile(to, data) ? to : std::string();
+        if (readFile(to, there) && there == data) return to;             // the very same IR is already there
+    }
+    return std::string();
 }
 
 bool signedIn()

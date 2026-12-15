@@ -58,7 +58,7 @@ static int setUp(void)
     if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\bassprismfree\\shell\\open\\command", 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) != ERROR_SUCCESS) return 1;
     RegSetValueExW(k, NULL, 0, REG_SZ, (const BYTE*)cmd, (DWORD)((wcslen(cmd) + 1) * sizeof(wchar_t)));
     RegCloseKey(k);
-    MessageBoxW(NULL, L"Bass Prism Link is set up.\n\nThe TONE3000 button on Bass Prism can now bring cabinet IRs "
+    MessageBoxW(NULL, L"Bass Prism Link is set up.\n\nBrowse TONE3000 in Bass Prism can now bring cabinet IRs "
                       L"from your web browser into the pedal.\n\nKeep this file where it is (if you move it, double-click it again).",
                 L"Bass Prism Link", MB_OK | MB_ICONINFORMATION);
     return 0;

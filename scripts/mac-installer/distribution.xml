@@ -20,7 +20,7 @@
     <choice id="clap" title="CLAP plugin" description="For music programs that use CLAP." selected="true">
         <pkg-ref id="com.hlg-audio-labs.bass-prism.clap"/>
     </choice>
-    <choice id="link" title="TONE3000 link" description="Lets the Browse TONE3000 button bring cabinet IRs from your web browser into the pedal." selected="true">
+    <choice id="link" title="TONE3000 link" description="Lets Browse TONE3000 bring cabinet IRs from your web browser into the pedal." selected="true">
         <pkg-ref id="com.hlg-audio-labs.bass-prism.link"/>
     </choice>
     <pkg-ref id="com.hlg-audio-labs.bass-prism.vst3" version="VERSION" onConclusion="none">vst3.pkg</pkg-ref>

@@ -39,6 +39,13 @@ bool loadTone(const std::string& toneId, ToneInfo& out);
 // a cabinet file that came from TONE3000 lives in .../TONE3000/irs/<tone>/<model>.wav
 bool parseIrPath(const std::string& path, std::string& toneId, std::string& modelId);
 bool signedIn();
+
+// the IRs this computer already has, for the menu of the IR button: the player's own files (copied to the IRs folder
+// when they are picked, so moving the original breaks nothing) and the IRs downloaded from TONE3000
+struct IrItem { std::string path, name, tone; };          // tone: the TONE3000 tone it belongs to, "" = own file
+std::string libraryDir();
+std::vector<IrItem> listIrs();
+std::string addToLibrary(const std::string& path);        // returns the copy ("" = not a WAV file, or it could not be copied)
 void signOut();
 void openInBrowser(const std::string& url);
 std::string gearLabel(const std::string& gear);           // "cab" -> "Cab", "amp-cab" -> "Amp + Cab"
