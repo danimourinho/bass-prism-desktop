@@ -1,12 +1,13 @@
 # Bass Prism (desktop)
 
 <p align="center">
-  <img src="docs/bass-prism-face.jpg" alt="The Bass Prism plugin window: a worn black pedal with LOW, MID and HIGH bands, crossover and output knobs, a Feed switch and a footswitch" width="360">
+  <img src="docs/bass-prism-face.jpg" alt="The Bass Prism plugin window: a worn black pedal with LOW, MID and HIGH bands, crossover and output knobs, a Feed switch, a footswitch and a CAB section" width="360">
 </p>
 
 Bass Prism by HLG Audio Labs: a free three-band parallel distortion for bass.
 A clean, levelled low band keeps the bottom end big and tight, while the mid and high bands
 are driven into a smooth clipper for body and bite.
+A built-in speaker cabinet loader lets you load your own cabinet impulse response (IR).
 
 This repo holds the **desktop** versions: **VST3** and **CLAP** for Windows, macOS and Linux.
 The MOD version (Dwarf, Duo, Duo X) lives in its own repo:
@@ -14,10 +15,12 @@ The MOD version (Dwarf, Duo, Duo X) lives in its own repo:
 
 ## Same sound as the MOD version
 
-The sound engine is copied unchanged from the MOD version. Every build runs a sound check
+The sound engine is copied from the MOD version. The only desktop changes are in how the
+cabinet file is opened (so file and folder names with accents work on every system). Every build runs a sound check
 (`tests/check-sound.sh`) that plays the same test audio, with the same knob moves, through the
 MOD version and the desktop version on the same computer, and compares the outputs sample by
-sample. The build fails if a single sample is different.
+sample. The build fails if a single sample is different. This includes tests with a cabinet
+loaded, switched off, and changed while playing.
 
 ## Controls
 
@@ -35,6 +38,9 @@ sample. The build fails if a single sample is different.
 | Feed | DI / PRE-DRIVEN | DI |
 | Low / Mid / High Mute | off / on | off |
 | Bypass | off / on | off |
+| Cab | off / on | on |
+| Low thru Cab | off / on | off |
+| Cab IR | a .wav file | none |
 
 Mono in, mono out.
 
@@ -49,6 +55,20 @@ The plugin window shows the Bass Prism pedal (the same pictures as the MOD versi
 - Double-click a knob to put it back to its starting value.
 - Click the rocker (or the DI / PRE-DRIVEN words) to change Feed.
 - Click the small **M** button next to LOW, MID or HIGH to mute that band. The button lights red when the band is muted.
+- **CAB** (bottom right) is the speaker cabinet:
+  - Click **IR** to pick a cabinet impulse response (.wav file). Its name is shown under CAB
+    ("no IR loaded" when there is none). **Right-click** IR, or the name, to take the cabinet out.
+  - **ON** (yellow light) switches the cabinet on or off.
+  - **LOW THRU** (blue light): off = only Mid and High go through the cabinet and Low stays clean;
+    on = all three bands go through it. This can make it a little louder, because many cabinets add bass.
+  - Loudness is matched automatically, so a new file does not jump in volume, and switching makes no clicks.
+    There is no added latency.
+  - Any common WAV file works (16, 24 or 32-bit, float, mono or stereo, any sample rate).
+    Only the first 2048 samples are used (about 43 ms at 48 kHz), which is plenty for a speaker cabinet.
+  - With no file loaded, or with ON off, Bass Prism sounds exactly as it does without a cabinet.
+  - Your project remembers *where* the file is, not the file itself. If you move or delete it,
+    the pedal shows "IR file not found" and plays without a cabinet. If the file is not a WAV file,
+    it shows "IR not loaded".
 - Click the footswitch to bypass. The blue light is on when Bass Prism is working.
 - Drag the window corner to make it bigger or smaller; it keeps the pedal's shape.
 
@@ -57,12 +77,12 @@ The plugin window shows the Bass Prism pedal (the same pictures as the MOD versi
 Open the **Actions** tab, pick the latest green build, and download the file for your system
 (you need to be signed in to GitHub).
 
-- **Windows:** download **Bass-Prism-Windows-Installer**, unzip it and run `Bass-Prism-1.0-Setup.exe`.
+- **Windows:** download **Bass-Prism-Windows-Installer**, unzip it and run `Bass-Prism-1.2-Setup.exe`.
   It puts the VST3 (and, if you keep it ticked, the CLAP) in the standard plugin folders.
   To remove Bass Prism later, use Windows' *Add or remove programs*.
   The installer is not code-signed, so Windows may say "Windows protected your PC":
   click **More info**, then **Run anyway**.
-- **macOS:** download **Bass-Prism-macOS-Installer**, unzip it and open `Bass-Prism-1.0.pkg`.
+- **macOS:** download **Bass-Prism-macOS-Installer**, unzip it and open `Bass-Prism-1.2.pkg`.
   It puts the VST3 (and, if you keep it ticked, the CLAP) in /Library/Audio/Plug-Ins for all users.
   The installer is not notarised by Apple, so the first time macOS will refuse to open it:
   click **Done**, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**

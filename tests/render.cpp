@@ -34,15 +34,72 @@ static void* findSym(void* h, const char* n) { return dlsym(h, n); }
 #endif
 #include "xaymar-vst2/vst.h"
 #include "lv2/lv2.h"
+#include "lv2/atom.h"
+#include "lv2/state.h"
+#include "lv2/worker.h"
+#include "travesty/bstream.h"
 #include "lv2/options.h"
 #include "lv2/urid.h"
 
 static const int kBlock = 256;
 enum { P_LOWCOMP, P_LOWLEVEL, P_MIDDRIVE, P_MIDLEVEL, P_HIGHDRIVE, P_HIGHLEVEL, P_LOWMID, P_MIDHIGH,
-       P_OUTPUT, P_FEED, P_LOWMUTE, P_MIDMUTE, P_HIGHMUTE, P_BYPASS, P_COUNT };
-static const float kMin[P_COUNT] = { 0, -48, 0, -48, 0, -48, 70, 100, 0, 0, 0, 0, 0, 0 };
-static const float kMax[P_COUNT] = { 100, 0, 100, 0, 100, 0, 400, 2000, 100, 1, 1, 1, 1, 1 };
-static const float kDef[P_COUNT] = { 50, -12, 50, -12, 50, -12, 200, 800, 70, 0, 0, 0, 0, 0 };
+       P_OUTPUT, P_FEED, P_LOWMUTE, P_MIDMUTE, P_HIGHMUTE, P_BYPASS, P_CABON, P_CABLOW, P_COUNT,
+       P_IR = 100 };   // P_IR is not a knob: value 0 = no cabinet file, 1 or 2 = test cabinet 1 or 2
+static const float kMin[P_COUNT] = { 0, -48, 0, -48, 0, -48, 70, 100, 0, 0, 0, 0, 0, 0, 0, 0 };
+static const float kMax[P_COUNT] = { 100, 0, 100, 0, 100, 0, 400, 2000, 100, 1, 1, 1, 1, 1, 1, 1 };
+static const float kDef[P_COUNT] = { 50, -12, 50, -12, 50, -12, 200, 800, 70, 0, 0, 0, 0, 0, 1, 0 };
+
+// the MOD version has the two cab controls before Bypass, and two message ports before the controls
+static int lv2Port(int p)
+{
+    const int order = p == P_BYPASS ? 15 : p == P_CABON ? 13 : p == P_CABLOW ? 14 : p;
+    return 4 + order;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Test cabinets: two made-up .wav files (24-bit 44.1 kHz stereo, and 32-bit float 48 kHz), longer than the 2048 samples used.
+// The desktop version gets a copy with an accent in its name, to prove that such names work.
+static const char* kIrAscii[3] = { "", "cab-test-1.wav", "cab-test-2.wav" };
+static const char* kIrAccent[3] = { "", "cab-t\xC3\xA9st-1.wav", "cab-t\xC3\xA9st-2.wav" };
+static const char* kIrAccentCoded[3] = { "", "cab-t%C3%A9st-1.wav", "cab-t%C3%A9st-2.wav" };   // as the pedal face sends it
+
+static FILE* createUtf8(const char* name)
+{
+#ifdef _WIN32
+    wchar_t w[260];
+    MultiByteToWideChar(CP_UTF8, 0, name, -1, w, 260);
+    return _wfopen(w, L"wb");
+#else
+    return std::fopen(name, "wb");
+#endif
+}
+
+static bool writeTestIr(const char* name, int which)
+{
+    const bool flt = which == 2;
+    const uint32_t rate = flt ? 48000 : 44100, ch = flt ? 1 : 2, bytes = flt ? 4 : 3, n = 3000;
+    std::vector<unsigned char> d;
+    auto le = [&d](uint32_t v, int k) { for (int i = 0; i < k; ++i) d.push_back((unsigned char)(v >> (8 * i))); };
+    auto tag = [&d](const char* t) { d.insert(d.end(), t, t + 4); };
+    tag("RIFF"); le(36 + n * ch * bytes, 4); tag("WAVE");
+    tag("fmt "); le(16, 4); le(flt ? 3 : 1, 2); le(ch, 2); le(rate, 4); le(rate * ch * bytes, 4); le(ch * bytes, 2); le(bytes * 8, 2);
+    tag("data"); le(n * ch * bytes, 4);
+    for (uint32_t i = 0; i < n; ++i) {
+        const double t = (double)i / rate;
+        const double v = 0.5 * std::exp(-t * 900.0) * std::cos(6.2831853 * 2100.0 * t)
+                       + 0.3 * std::exp(-t * (flt ? 60.0 : 110.0)) * std::sin(6.2831853 * (flt ? 95.0 : 130.0) * t);
+        for (uint32_t c = 0; c < ch; ++c) {
+            const double x = c == 0 ? v : -v;   // the second channel must be ignored
+            if (flt) { const float f = (float)x; uint32_t u; std::memcpy(&u, &f, 4); le(u, 4); }
+            else le((uint32_t)(int32_t)std::lround(x * 8388607.0), 3);
+        }
+    }
+    FILE* f = createUtf8(name);
+    if (!f) return false;
+    const bool ok = std::fwrite(d.data(), 1, d.size(), f) == d.size();
+    std::fclose(f);
+    return ok;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Test audio: bass-like plucked notes (low E to high notes, soft to very loud), a slide, and silence.
@@ -112,6 +169,22 @@ static std::vector<std::vector<Move>> makeScenes()
         m.push_back({ b, P_BYPASS, (float)(k % 9 == 4) });
     }
     s.push_back(m);
+    // 6: cabinet 1, Low clean (the normal way to use it)
+    s.push_back({ { 0, P_IR, 1 } });
+    // 7: cabinet 2, Low through it too, loud
+    s.push_back({ { 0, P_IR, 2 }, { 0, P_CABLOW, 1 }, { 0, P_MIDLEVEL, 0 }, { 0, P_HIGHLEVEL, 0 }, { 0, P_LOWLEVEL, -3 } });
+    // 8: cabinet loaded but Cab off (must be like no cabinet)
+    s.push_back({ { 0, P_IR, 1 }, { 0, P_CABON, 0 } });
+    // 9: switching and changing files while playing
+    std::vector<Move> c;
+    for (int b = 0; b < 1200; b += 60) {
+        const int k = b / 60;
+        c.push_back({ b, P_IR, (float)(k % 3) });
+        c.push_back({ b + 15, P_CABLOW, (float)(k % 2) });
+        c.push_back({ b + 30, P_CABON, (float)(k % 4 != 1) });
+        c.push_back({ b + 45, P_MIDMUTE, (float)(k % 5 == 2) });
+    }
+    s.push_back(c);
     return s;
 }
 
@@ -121,6 +194,7 @@ struct Player {
     virtual bool start(double sr) = 0;
     virtual void process(const float* in, float* out, int n, const std::vector<Move>& moves) = 0;
     virtual void stop() = 0;
+    virtual void setIr(int which) = 0;   // 0 = none
 };
 
 // ---- LV2 (the format the MOD version uses)
@@ -139,6 +213,23 @@ struct Lv2Player : Player {
     float ports[P_COUNT];
     float lv2Enabled = 1.0f;
     float inBuf[kBlock], outBuf[kBlock];
+    uint64_t evIn[256], evOut[1024];   // message ports (not used for anything here)
+
+    static LV2_Worker_Status noWork(LV2_Worker_Schedule_Handle, uint32_t, const void*) { return LV2_WORKER_SUCCESS; }
+    static const void* giveIr(LV2_State_Handle self, uint32_t key, size_t* size, uint32_t* type, uint32_t* flags)
+    {
+        const char* const path = *(const char**)self;
+        if (key != uridMap(nullptr, "urn:mod-cookbook:bass-prism#irfile")) return nullptr;
+        *size = std::strlen(path) + 1; *type = uridMap(nullptr, LV2_ATOM__Path); *flags = LV2_STATE_IS_POD;
+        return path;
+    }
+    // hand over the file the way a saved pedalboard does
+    void setIr(int which) override
+    {
+        auto st = (const LV2_State_Interface*)d->extension_data(LV2_STATE__interface);
+        const char* path = kIrAscii[which];
+        st->restore(h, giveIr, &path, 0, nullptr);
+    }
 
     bool load(const char* path)
     {
@@ -165,14 +256,18 @@ struct Lv2Player : Player {
         opts[2] = { LV2_OPTIONS_INSTANCE, 0, uridMap(nullptr, "http://lv2plug.in/ns/lv2core#sampleRate"), sizeof(float), tFloat, &srf };
         opts[3] = { LV2_OPTIONS_INSTANCE, 0, 0, 0, 0, nullptr };
         static LV2_Feature fMap = { LV2_URID__map, &map }, fOpts = { LV2_OPTIONS__options, opts };
-        static const LV2_Feature* feats[] = { &fMap, &fOpts, nullptr };
+        static LV2_Worker_Schedule sched = { nullptr, noWork };
+        static LV2_Feature fWork = { LV2_WORKER__schedule, &sched };
+        static const LV2_Feature* feats[] = { &fMap, &fOpts, &fWork, nullptr };
         h = d->instantiate(d, sr, bundle.c_str(), feats);
         if (!h) return false;
         d->connect_port(h, 0, inBuf);
         d->connect_port(h, 1, outBuf);
-        for (int p = 0; p < P_COUNT - 1; ++p) { ports[p] = kDef[p]; d->connect_port(h, 2 + p, &ports[p]); }
+        d->connect_port(h, 2, evIn);
+        d->connect_port(h, 3, evOut);
+        for (int p = 0; p < P_COUNT; ++p) { ports[p] = kDef[p]; if (p != P_BYPASS) d->connect_port(h, lv2Port(p), &ports[p]); }
         lv2Enabled = 1.0f;
-        d->connect_port(h, 2 + P_BYPASS, &lv2Enabled);   // LV2 has "enabled" instead of "bypass"
+        d->connect_port(h, lv2Port(P_BYPASS), &lv2Enabled);   // LV2 has "enabled" instead of "bypass"
         if (d->activate) d->activate(h);
         return true;
     }
@@ -182,6 +277,11 @@ struct Lv2Player : Player {
             if (m.param == P_BYPASS) lv2Enabled = 1.0f - m.value; else ports[m.param] = m.value;
         }
         std::memcpy(inBuf, in, sizeof(float) * n);
+        LV2_Atom_Sequence* const si = (LV2_Atom_Sequence*)evIn;   // "no messages"
+        si->atom.size = sizeof(LV2_Atom_Sequence_Body); si->atom.type = uridMap(nullptr, LV2_ATOM__Sequence);
+        si->body.unit = 0; si->body.pad = 0;
+        LV2_Atom_Sequence* const so = (LV2_Atom_Sequence*)evOut;   // room for the plugin's messages
+        so->atom.size = sizeof(evOut) - sizeof(LV2_Atom); so->atom.type = 0;
         d->run(h, n);
         std::memcpy(out, outBuf, sizeof(float) * n);
     }
@@ -226,7 +326,28 @@ static void u16ToAscii(const int16_t* s, char* out, int max)
     out[i] = 0;
 }
 
+// a saved project, read back from memory
+struct HostStream { v3_bstream_cpp* vt; std::string data; size_t pos; };
+static v3_result V3_API sRead(void* self, void* buf, int32_t n, int32_t* got)
+{
+    HostStream* s = (HostStream*)self;
+    const int32_t k = (int32_t)std::min<size_t>((size_t)n, s->data.size() - s->pos);
+    std::memcpy(buf, s->data.data() + s->pos, k); s->pos += k;
+    if (got) *got = k;
+    return V3_OK;
+}
+static v3_bstream_cpp gStreamVt;
+
 struct Vst3Player : Player {
+    // hand over the file the way a saved project does
+    void setIr(int which) override
+    {
+        gStreamVt.query_interface = qQuery; gStreamVt.ref = qRef; gStreamVt.unref = qRef; gStreamVt.stream.read = sRead;
+        HostStream st = { &gStreamVt, {}, 0 };
+        for (const char* t : { "__dpf_state_begin__", "irfile", kIrAccentCoded[which], "__dpf_state_end__" }) { st.data += t; st.data += '\0'; }
+        st.data += '\xfe';
+        if (v3_cpp_obj(comp)->set_state(comp, (v3_bstream**)&st) != V3_OK) fprintf(stderr, "set_state failed\n");
+    }
     v3_component** comp = nullptr;
     v3_audio_processor** proc = nullptr;
     v3_edit_controller** ctrl = nullptr;
@@ -280,7 +401,8 @@ struct Vst3Player : Player {
             v3_cpp_obj_initialize(ctrl, nullptr);
         }
         static const char* names[P_COUNT] = { "Low Comp", "Low Level", "Mid Drive", "Mid Level", "High Drive",
-            "High Level", "Low/Mid Split", "Mid/High Split", "Output", "Feed", "Low Mute", "Mid Mute", "High Mute", "Bypass" };
+            "High Level", "Low/Mid Split", "Mid/High Split", "Output", "Feed", "Low Mute", "Mid Mute", "High Mute", "Bypass",
+            "Cab", "Low thru Cab" };
         int got = 0;
         for (int i = 0; i < v3_cpp_obj(ctrl)->get_parameter_count(ctrl); ++i) {
             v3_param_info pi; char t[129];
@@ -393,6 +515,11 @@ struct Vst2Player : Player {
         if (!entry) entry = (Vst2Main)findSym(lib, "main");
         return entry != nullptr;
     }
+    void setIr(int which) override
+    {
+        std::string c = std::string("irfile") + '\0' + kIrAccentCoded[which] + '\0' + '\0';
+        e->control(e, (VST_EFFECT_OPCODE)0x18, 0, (intptr_t)c.size(), (void*)c.data(), 0.0f);   // "load this project data"
+    }
     bool start(double sr) override
     {
         // a fresh copy of the plugin for each scene, so every knob starts at its own default
@@ -454,6 +581,10 @@ static int compareFiles(const char* pa, const char* pb, int scenes)
         printf(", loudest sample %.3f\n", peak);
         worst = std::max(worst, d);
     }
+    // scenes 1, 6 and 8 use the same knobs: 6 has a cabinet (must differ from 1), 8 has it switched off (must equal 1)
+    const bool cabHeard = std::memcmp(&b[0], &b[5 * n], n * sizeof(float)) != 0;
+    const bool offClean = std::memcmp(&b[0], &b[7 * n], n * sizeof(float)) == 0;
+    if (!cabHeard || !offClean) { printf("RESULT: cabinet test failed (heard: %d, off is clean: %d)\n", cabHeard, offClean); return 1; }
     if (worst == 0) { printf("RESULT: IDENTICAL\n"); return 0; }
     printf("RESULT: NOT identical, biggest difference %.3g (%.1f dBFS)\n", worst, 20.0 * std::log10(worst));
     return 1;
@@ -474,16 +605,19 @@ int main(int argc, char** argv)
     const std::vector<float> x = makeTestAudio(sr);
     auto scenes = makeScenes();
     if (fmt == "lv2-vst2knobs")
-        for (auto& scene : scenes) for (Move& m : scene) m.value = vst2Delivered(m.param, m.value);
+        for (auto& scene : scenes) for (Move& m : scene) if (m.param != P_IR) m.value = vst2Delivered(m.param, m.value);
+    for (int i = 1; i <= 2; ++i)
+        if (!writeTestIr(kIrAscii[i], i) || !writeTestIr(kIrAccent[i], i)) { fprintf(stderr, "could not write the test cabinets\n"); return 3; }
     FILE* fo = std::fopen(argv[4], "wb");
     if (!fo) return 3;
     std::vector<float> y(kBlock);
     for (const auto& scene : scenes) {
         if (!pl->start(sr)) { fprintf(stderr, "could not start\n"); return 4; }
+        pl->setIr(0);
         for (size_t pos = 0, b = 0; pos < x.size(); pos += kBlock, ++b) {
             const int n = (int)std::min<size_t>(kBlock, x.size() - pos);
             std::vector<Move> now;
-            for (const Move& m : scene) if (m.block == (int)b) now.push_back(m);
+            for (const Move& m : scene) if (m.block == (int)b) { if (m.param == P_IR) pl->setIr((int)m.value); else now.push_back(m); }
             pl->process(&x[pos], y.data(), n, now);
             std::fwrite(y.data(), sizeof(float), n, fo);
         }

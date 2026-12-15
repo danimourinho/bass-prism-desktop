@@ -27,6 +27,9 @@ b = io.BytesIO(); grid.save(b, 'PNG', optimize=True, **({'transparency': strip.i
 out['knob'] = b.getvalue()
 out['foot'] = png_bytes(Image.open(art('bass-prism-foot.png')).convert('RGBA'))
 out['rocker'] = png_bytes(Image.open(art('bass-prism-rocker.png')).convert('RGBA'))
+out['cabon'] = png_bytes(Image.open(art('bass-prism-cabon.png')).convert('RGB'))
+out['cablow'] = png_bytes(Image.open(art('bass-prism-cablow.png')).convert('RGB'))
+out['irdown'] = png_bytes(Image.open(art('bass-prism-irsel-down.png')).convert('RGBA'))
 
 with open(os.path.join(here, 'plugins', 'bass-prism', 'BassPrismArt.hpp'), 'w') as h:
     h.write('// Made by scripts/make-art.py from the pictures in art/. Do not edit by hand.\n#pragma once\n\n')

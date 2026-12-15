@@ -3,11 +3,13 @@
 // it never touches the sound engine.
 #include "DistrhoUI.hpp"
 #include "BassPrismArt.hpp"
+#include "BassPrismPath.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 START_NAMESPACE_DISTRHO
 
@@ -37,6 +39,10 @@ static const float kFootX = 234.0f, kFootY = 895.5f, kFootSize = 69.0f;
 static const float kFeedX = 91.5f, kFeedY = 923.25f, kFeedW = 45.0f, kFeedH = 25.5f;
 // the Feed switch also reacts to clicks on its DI and PRE-DRIVEN labels
 static const float kFeedHitX = 60.0f, kFeedHitY = 915.0f, kFeedHitW = 145.0f, kFeedHitH = 40.0f;
+// CAB section (bottom right): ON and LOW THRU glass switches, the IR button, and the file name under CAB
+static const float kCabOnX = 351.0f, kCabLowX = 396.0f, kCabIrX = 444.0f, kCabY = 936.0f, kCabSize = 36.0f;
+static const float kCabHitR = 17.0f;
+static const float kCabNameX = 398.0f, kCabNameY = 918.0f, kCabNameW = 118.0f;
 static const float kLedX = 493.5f, kLedY = 42.0f, kLedR = 12.0f;
 
 // control ranges (the same as the plugin's)
@@ -46,6 +52,7 @@ static const Range kRanges[kParameterCount] = {
     { 0, 100, 50, false }, { -48, 0, -12, false }, { 70, 400, 200, true }, { 100, 2000, 800, true },
     { 0, 100, 70, false }, { 0, 1, 0, false }, { 0, 1, 0, false }, { 0, 1, 0, false }, { 0, 1, 0, false },
     { 0, 1, 0, false },
+    { 0, 1, 1, false }, { 0, 1, 0, false },   // Cab (on), Low thru Cab (off)
 };
 
 static float toNorm(uint32_t p, float v)
@@ -76,6 +83,10 @@ public:
         fFoot = createImageFromMemory(BassPrismArt::footData, BassPrismArt::footSize, IMAGE_GENERATE_MIPMAPS);
         fRocker = createImageFromMemory(BassPrismArt::rockerData, BassPrismArt::rockerSize, IMAGE_GENERATE_MIPMAPS);
 
+        fCabOnImg = createImageFromMemory(BassPrismArt::cabonData, BassPrismArt::cabonSize, IMAGE_GENERATE_MIPMAPS);
+        fCabLowImg = createImageFromMemory(BassPrismArt::cablowData, BassPrismArt::cablowSize, IMAGE_GENERATE_MIPMAPS);
+        fIrDownImg = createImageFromMemory(BassPrismArt::irdownData, BassPrismArt::irdownSize, IMAGE_GENERATE_MIPMAPS);
+
         // keep the pedal's shape when the window is resized
         setGeometryConstraints(DISTRHO_UI_DEFAULT_WIDTH / 2, DISTRHO_UI_DEFAULT_HEIGHT / 2, true, false);
     }
@@ -85,6 +96,20 @@ protected:
     void parameterChanged(uint32_t index, float value) override
     {
         if (index < kParameterCount) { fValues[index] = value; repaint(); }
+    }
+
+    // the cabinet file changed (a project was opened, or a file was picked)
+    void stateChanged(const char* key, const char* value) override
+    {
+        if (std::strcmp(key, "irfile") != 0) return;
+        setCabPath(BassPrismPath::decode(value));
+    }
+
+    // the file window was closed: filename is null when it was cancelled
+    void uiFileBrowserSelected(const char* filename) override
+    {
+        if (filename == nullptr) return;
+        loadCab(filename);
     }
 
     void onNanoDisplay() override
@@ -143,15 +168,37 @@ protected:
         // mute buttons: lit red when the band is muted
         for (const BandSpot& b : kBands)
             drawMuteButton(s, b.bx * s, b.by * s, fValues[b.param] > 0.5f);
+
+        // CAB section
+        drawCabSwitch(s, fCabOnImg, kCabOnX, fValues[kCabOn] > 0.5f);
+        drawCabSwitch(s, fCabLowImg, kCabLowX, fValues[kCabLow] > 0.5f);
+        if (fIrDown) {
+            const float x = (kCabIrX - kCabSize / 2) * s, y = (kCabY - kCabSize / 2) * s, sz = kCabSize * s;
+            beginPath();
+            rect(x, y, sz, sz);
+            fillPaint(imagePattern(x, y, sz, sz, 0, fIrDownImg, 1.0f));
+            fill();
+        }
+        drawCabName(s);
     }
 
     bool onMouse(const MouseEvent& ev) override
     {
-        if (ev.button != 1) return false;
         const float s = scale();
         const float mx = ev.pos.getX() / s, my = ev.pos.getY() / s;
+        const bool onIr = onCab(mx, my, kCabIrX, kCabY)
+                       || inside(mx, my, kCabNameX - kCabNameW / 2, kCabNameY - 7.0f, kCabNameW, 13.0f);
+        // right-click on IR (or on the file name): take the cabinet file out
+        if (ev.button == kMouseButtonRight && ev.press && onIr) { loadCab(""); return true; }
+        if (ev.button != 1) return false;
 
         if (!ev.press) {
+            if (fIrDown) {   // IR button released: open the file window
+                fIrDown = false;
+                repaint();
+                if (onIr) browseCab();
+                return true;
+            }
             if (fDrag >= 0) {
                 const uint32_t p = (uint32_t)fDrag;
                 editParameter(p, false);
@@ -193,6 +240,9 @@ protected:
             const float r = kMuteRadius + 4.0f;
             if ((mx - b.bx) * (mx - b.bx) + (my - b.by) * (my - b.by) <= r * r) { toggle(b.param); return true; }
         }
+        if (onCab(mx, my, kCabOnX, kCabY)) { toggle(kCabOn); return true; }
+        if (onCab(mx, my, kCabLowX, kCabY)) { toggle(kCabLow); return true; }
+        if (onIr) { fIrDown = true; repaint(); return true; }
         if (inside(mx, my, kFeedHitX, kFeedHitY, kFeedHitW, kFeedHitH)) { toggle(kFeed); return true; }
         if (inside(mx, my, kFootX, kFootY, kFootSize, kFootSize)) { toggle(kBypass); return true; }
         return false;
@@ -264,7 +314,9 @@ protected:
 
 private:
     float fValues[kParameterCount];
-    NanoImage fBg, fKnob, fFoot, fRocker;
+    NanoImage fBg, fKnob, fFoot, fRocker, fCabOnImg, fCabLowImg, fIrDownImg;
+    std::string fCabPath, fCabLabel = "no IR loaded";   // the cabinet file (full path), and the name shown on the face
+    bool fIrDown = false;              // IR button held down
     int fDrag = -1;
     int fHover = -1;   // the knob the mouse is over, or -1
     float fDragStartY = 0.0f;
@@ -281,6 +333,47 @@ private:
     static bool inside(float x, float y, float rx, float ry, float rw, float rh)
     {
         return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
+    }
+
+    static bool onCab(float x, float y, float cx, float cy)
+    {
+        return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= kCabHitR * kCabHitR;
+    }
+
+    void browseCab()
+    {
+        FileBrowserOptions opts;
+        opts.title = "Bass Prism: pick a cabinet IR (.wav)";
+        std::string dir;
+        const size_t slash = fCabPath.find_last_of("/\\");
+        if (slash != std::string::npos) { dir = fCabPath.substr(0, slash + 1); opts.startDir = dir.c_str(); }
+        openFileBrowser(opts);
+    }
+
+    // send the file to the sound engine ("" = no cabinet) and show its name
+    void loadCab(const char* path)
+    {
+        setState("irfile", BassPrismPath::encode(path).c_str());
+        setCabPath(path);
+    }
+
+    void setCabPath(const std::string& path)
+    {
+        fCabPath = path;
+        if (path.empty()) fCabLabel = "no IR loaded";
+        else {
+            const size_t slash = path.find_last_of("/\\");
+            fCabLabel = slash == std::string::npos ? path : path.substr(slash + 1);
+            FILE* const f = BassPrismPath::openRead(path.c_str());
+            char h[12] = {};
+            const bool opened = f != nullptr;
+            const bool wav = opened && std::fread(h, 1, 12, f) == 12
+                          && std::memcmp(h, "RIFF", 4) == 0 && std::memcmp(h + 8, "WAVE", 4) == 0;
+            if (opened) std::fclose(f);
+            if (!opened) fCabLabel = "IR file not found";
+            else if (!wav) fCabLabel = "IR not loaded";
+        }
+        repaint();
     }
 
     // send a new value to the plugin (and the music program, for automation)
@@ -451,6 +544,40 @@ private:
             strokeWidth(2.5f * s);
             stroke();
         }
+    }
+
+    // glass switch: left half of the picture = off, right half = on
+    void drawCabSwitch(float s, const NanoImage& img, float cx, bool on)
+    {
+        const float x = (cx - kCabSize / 2) * s, y = (kCabY - kCabSize / 2) * s, sz = kCabSize * s;
+        beginPath();
+        rect(x, y, sz, sz);
+        fillPaint(imagePattern(x - (on ? sz : 0.0f), y, 2 * sz, sz, 0, img, 1.0f));
+        fill();
+    }
+
+    // the file name, printed on the plate under CAB; a long name is cut with "..."
+    void drawCabName(float s)
+    {
+        fontFace(NANOVG_DEJAVU_SANS_TTF);
+        fontSize(10.5f * s);
+        textLetterSpacing(0.0f);
+        textAlign(ALIGN_CENTER | ALIGN_MIDDLE);
+        std::string t = fCabLabel;
+        Rectangle<float> b;
+        textBounds(0, 0, t.c_str(), nullptr, b);
+        bool cut = false;
+        while (b.getWidth() > kCabNameW * s && !t.empty()) {
+            // drop one whole letter (an accented letter takes more than one byte)
+            do { const unsigned char c = (unsigned char)t.back(); t.pop_back(); if ((c & 0xC0) != 0x80) break; } while (!t.empty());
+            cut = true;
+            textBounds(0, 0, (t + "...").c_str(), nullptr, b);
+        }
+        if (cut) t += "...";
+        fillColor(Color(0, 0, 0, 0.9f));
+        text(kCabNameX * s, (kCabNameY + 0.9f) * s, t.c_str(), nullptr);
+        fillColor(Color(196, 184, 160));
+        text(kCabNameX * s, kCabNameY * s, t.c_str(), nullptr);
     }
 
     void drawMuteButton(float s, float cx, float cy, bool muted)
