@@ -129,15 +129,15 @@ a huge choice of speaker cabinet IRs. Bass Prism is connected to it, so you can 
 
 ## Download and install
 
-Open the **Actions** tab, pick the latest green build, and download the file for your system
-(you need to be signed in to GitHub).
+**[Download the latest version here](https://github.com/danimourinho/bass-prism-desktop/releases/latest)**: the files
+are at the bottom of that page, under **Assets**. You do not need a GitHub account.
 
-- **Windows:** download **Bass-Prism-Windows-Installer**, unzip it and run `Bass-Prism-1.3-Setup.exe`.
+- **Windows:** download the file ending in `-Setup.exe` and run it.
   It puts the VST3 (and, if you keep it ticked, the CLAP) in the standard plugin folders.
   To remove Bass Prism later, use Windows' *Add or remove programs*.
   The installer is not code-signed, so Windows may say "Windows protected your PC":
   click **More info**, then **Run anyway**.
-- **macOS:** download **Bass-Prism-macOS-Installer**, unzip it and open `Bass-Prism-1.3.pkg`.
+- **macOS:** download the file ending in `.pkg` and open it.
   It puts the VST3 (and, if you keep it ticked, the CLAP) in /Library/Audio/Plug-Ins for all users.
   The installer is not notarised by Apple, so the first time macOS will refuse to open it:
   click **Done**, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**
@@ -146,8 +146,8 @@ Open the **Actions** tab, pick the latest green build, and download the file for
   To remove Bass Prism later, delete `/Library/Audio/Plug-Ins/VST3/bass-prism.vst3` and
   `/Library/Audio/Plug-Ins/CLAP/bass-prism.clap`, and the folder
   `/Library/Application Support/HLG Audio Labs/Bass Prism` (Bass Prism Link).
-- **Linux** (or Windows / macOS without an installer): download the file for your system;
-  it has an `INSTALL.txt` with the steps.
+- **Windows, for 32-bit music programs:** download the file ending in `-Windows-32bit.zip`.
+- **Linux** (or Windows / macOS without an installer): download the `.zip` for your system. Each zip has an `INSTALL.txt` with the steps.
 
 ## Build it yourself
 
