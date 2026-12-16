@@ -487,6 +487,9 @@ struct Worker {
     {
         std::string cfg;
         cfg += "url = " + cfgQuote(url) + "\n";
+#ifndef T3K_TESTING
+        cfg += "proto = \"=https\"\nproto-redir = \"=https\"\n";   // only ever https, also when a link forwards elsewhere
+#endif
         cfg += "silent\nlocation\nmax-redirs = 5\nconnect-timeout = 20\nmax-time = 180\n";
         cfg += "user-agent = \"BassPrism/1.3.1 (HLG Audio Labs)\"\n";
         cfg += std::string("write-out = \"\\n") + kStatusMark + "%{http_code}\"\n";

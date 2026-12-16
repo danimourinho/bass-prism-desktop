@@ -6,6 +6,7 @@
 #include "BassPrismPath.hpp"
 #include "T3KArt.hpp"
 #include "T3KLink.hpp"
+#include "T3KPicture.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -178,9 +179,11 @@ protected:
             fToneImgDirty = false;
             fToneImg.reset();
             if (!fToneImgBytes.empty()) {
-                fToneImg.reset(new NanoImage(createImageFromMemory((const uchar*)fToneImgBytes.data(), (uint)fToneImgBytes.size(),
-                                                                   IMAGE_GENERATE_MIPMAPS)));
-                if (!fToneImg->isValid()) fToneImg.reset();   // a picture kind the pedal cannot show
+                T3K::Picture pic;
+                if (T3K::openPicture(fToneImgBytes, pic))     // otherwise the block shows the T3K mark
+                    fToneImg.reset(new NanoImage(createImageFromRGBA((uint)pic.width, (uint)pic.height, pic.rgba.data(),
+                                                                     IMAGE_GENERATE_MIPMAPS)));
+                if (fToneImg && !fToneImg->isValid()) fToneImg.reset();
             }
             fToneImgBytes.clear();
         }
