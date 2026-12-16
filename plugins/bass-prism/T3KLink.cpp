@@ -18,6 +18,8 @@
 # include <windows.h>
 # include <shellapi.h>
 # include <direct.h>
+# include <cwchar>
+# include "../../build/T3KHelper.hpp"   // bass-prism-link.exe itself (made by tools/bass-prism-link/Makefile)
 #else
 # include <cerrno>
 # include <dirent.h>
@@ -30,6 +32,7 @@
 # include <unistd.h>
 # ifdef __APPLE__
 #  include <crt_externs.h>
+#  include <dlfcn.h>
 #  define T3K_ENVIRON (*_NSGetEnviron())
 # else
 extern char** environ;
@@ -238,28 +241,69 @@ void openInBrowser(const std::string& url)
 }
 
 #ifdef _WIN32
-// the installer tells Windows to send bassprism:// addresses to bass-prism-link.exe
+// Windows must send bassprism:// addresses to Bass Prism Link (bass-prism-link.exe). The installer does that.
+// Without the installer (the zip downloads, or a plugin copied by hand) the pedal does it itself: the helper is built
+// into the plugin, goes into the TONE3000 folder and is set up for this Windows user only.
+
+// the helper that bassprism:// addresses open now, if it is really there
 static bool linkInstalled()
 {
-    HKEY k;
-    if (RegOpenKeyExW(HKEY_CLASSES_ROOT, L"bassprism\\shell\\open\\command", 0, KEY_READ, &k) != ERROR_SUCCESS) return false;
-    RegCloseKey(k);
-    return true;
+    wchar_t cmd[1024] = {};
+    DWORD size = sizeof(cmd) - sizeof(wchar_t);
+    if (RegGetValueW(HKEY_CLASSES_ROOT, L"bassprism\\shell\\open\\command", nullptr, RRF_RT_REG_SZ, nullptr, cmd, &size) != ERROR_SUCCESS) return false;
+    if (cmd[0] != L'"') return false;
+    wchar_t* const end = std::wcschr(cmd + 1, L'"');
+    if (!end) return false;
+    *end = 0;
+    const DWORD a = GetFileAttributesW(cmd + 1);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
+
+static bool setUserKey(const wchar_t* key, const wchar_t* name, const std::wstring& value)
+{
+    return RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ, value.c_str(), (DWORD)((value.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
+
+static bool setUpWindowsLink()
+{
+    if (linkInstalled()) return true;
+    const std::string exe = dataDir() + "\\bass-prism-link.exe";
+    const std::string mine((const char*)T3KHelper::data, sizeof(T3KHelper::data));
+    std::string there;
+    if ((!readFile(exe, there) || there != mine) && !writeFile(exe, mine)) return false;
+    return setUserKey(L"Software\\Classes\\bassprism", nullptr, L"URL:Bass Prism Link")
+        && setUserKey(L"Software\\Classes\\bassprism", L"URL Protocol", L"")
+        && setUserKey(L"Software\\Classes\\bassprism\\shell\\open\\command", nullptr, L"\"" + wide(exe) + L"\" \"%1\"")
+        && linkInstalled();
+}
+#ifdef T3K_TESTING
+bool setUpLinkForTest() { return setUpWindowsLink(); }
+#endif
 #elif defined(__APPLE__)
 // The installer puts the helper app in /Library/Application Support/HLG Audio Labs/Bass Prism/ (the zip's
-// steps can also put it in the same folder of the user's own Library). Telling macOS about it once per session
+// steps can also put it in the same folder of the user's own Library). Every plugin also carries a copy inside itself,
+// so a plugin that was copied by hand works too. Telling macOS about it once per session
 // makes sure the browser finds it.
 static bool macLinkReady()
 {
     const char* home = std::getenv("HOME");
     const std::string tail = "/Library/Application Support/HLG Audio Labs/Bass Prism/Bass Prism Link.app";
-    const std::string places[2] = { std::string(home ? home : "/nonexistent") + tail, tail };
+    std::string inside;   // .../bass-prism.vst3/Contents/MacOS/bass-prism -> .../Contents/Resources/Bass Prism Link.app
+    Dl_info me;
+    if (dladdr((const void*)&kStatusMark, &me) != 0 && me.dli_fname != nullptr) {
+        const std::string bin = me.dli_fname;
+        const size_t cut = bin.rfind("/Contents/MacOS/");
+        if (cut != std::string::npos) inside = bin.substr(0, cut) + "/Contents/Resources/Bass Prism Link.app";
+    }
+    const std::string places[3] = { std::string(home ? home : "/nonexistent") + tail, tail, inside };
     for (const std::string& app : places) {
         if (!fileExists(app + "/Contents/Info.plist")) continue;
         static bool registered = false;
         if (!registered) {
             registered = true;
+            // some ways of unzipping lose the "this is a program" mark (only possible to fix on the user's own copy)
+            const std::string prog = app + "/Contents/MacOS/bass-prism-link";
+            if (access(prog.c_str(), X_OK) != 0) chmod(prog.c_str(), 0755);
             const char* argv[] = { "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
                                    "-f", app.c_str(), nullptr };
             runAndWait(argv);
@@ -268,6 +312,9 @@ static bool macLinkReady()
     }
     return false;
 }
+#ifdef T3K_TESTING
+bool setUpLinkForTest() { return macLinkReady(); }
+#endif
 #else
 // Linux has no installer: the pedal face sets up the link itself (a tiny script + a .desktop entry for this user)
 static void setUpLinuxLink()
@@ -441,7 +488,7 @@ struct Worker {
         std::string cfg;
         cfg += "url = " + cfgQuote(url) + "\n";
         cfg += "silent\nlocation\nmax-redirs = 5\nconnect-timeout = 20\nmax-time = 180\n";
-        cfg += "user-agent = \"BassPrism/1.3 (HLG Audio Labs)\"\n";
+        cfg += "user-agent = \"BassPrism/1.3.1 (HLG Audio Labs)\"\n";
         cfg += std::string("write-out = \"\\n") + kStatusMark + "%{http_code}\"\n";
         if (json) cfg += "header = \"Accept: application/json\"\n";
         if (!token.empty()) cfg += "header = " + cfgQuote("Authorization: Bearer " + token) + "\n";
@@ -835,13 +882,13 @@ void Link::cancel()
 void Link::startBrowser(const char* prompt, const std::string& toneId, const std::string& modelId)
 {
 #ifdef _WIN32
-    if (!linkInstalled()) {
-        finish(kFailed, "Bass Prism Link is missing. Run the Bass Prism installer again");
+    if (!setUpWindowsLink()) {
+        finish(kFailed, "Bass Prism Link could not be set up. Double-click bass-prism-link.exe from the download, then try again");
         return;
     }
 #elif defined(__APPLE__)
     if (!macLinkReady()) {
-        finish(kFailed, "Bass Prism Link is missing. Run the Bass Prism installer again");
+        finish(kFailed, "Bass Prism Link is missing. Install Bass Prism with the .pkg installer, then try again");
         return;
     }
 #else

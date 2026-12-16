@@ -10,10 +10,8 @@ Bass Prism by HLG Audio Labs - macOS (Intel and Apple Silicon, macOS 10.13 or ne
        xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/bass-prism.vst3
        xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/bass-prism.clap
 4. Restart your music program and let it scan for new plugins.
-5. (For "Browse TONE3000" in the menu of the IR button) copy "Bass Prism Link.app" into:
-       ~/Library/Application Support/HLG Audio Labs/Bass Prism/
-   (create the folders if they are not there), then in Terminal:
-       xattr -dr com.apple.quarantine ~/Library/Application\ Support/HLG\ Audio\ Labs/Bass\ Prism/Bass\ Prism\ Link.app
-   It brings cabinet IRs from TONE3000 in your web browser into the pedal. (The .pkg installer does this for you.)
+
+"Browse TONE3000" (in the menu of the IR button) sets itself up the first time you use it. If your web browser cannot
+open "Bass Prism Link", do the two lines of step 3 again, or use the .pkg installer.
 
 Bass Prism is mono in, mono out. Free software, MIT licence (see LICENSE.txt and THIRD-PARTY.txt).

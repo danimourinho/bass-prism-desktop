@@ -801,7 +801,12 @@ private:
     void startBrowse()
     {
         if (fT3k.phase() == T3K::Link::kBrowser) fT3k.cancel();   // open the browser again
-        if (!T3K::signedIn()) { fWindow = kSplashWindow; fHover = -1; repaint(); return; }   // welcome window first
+        if (!T3K::signedIn()) {   // welcome window first
+            if (!linkBusy()) fT3k.clear();   // an old problem does not matter any more
+            fWindow = kSplashWindow; fHover = -1;
+            repaint();
+            return;
+        }
         fT3k.clear();
         fT3k.browse();
         repaint();
@@ -835,7 +840,11 @@ private:
         if (fWindow == kMenuWindow) { clickMenu(x, y); return; }
         if (fWindow == kSplashWindow) {
             if (kSplashClose.has(x, y)) fWindow = kNoWindow;
-            else if (kSplashGo.has(x, y)) { fWindow = kNoWindow; fT3k.clear(); fT3k.browse(); }
+            else if (kSplashGo.has(x, y)) {
+                fT3k.clear();
+                fT3k.browse();
+                if (fT3k.phase() != T3K::Link::kFailed) fWindow = kNoWindow;   // a problem is shown right here, above the button
+            }
             else if (kSplashLink.has(x, y)) T3K::openInBrowser(T3K::kSite);
             else if (!kSplash.has(x, y)) fWindow = kNoWindow;
             repaint();
@@ -1135,6 +1144,8 @@ private:
                   "Bass Prism has partnered with TONE3000 to give you access to a huge library of cabinet IRs, "
                   "shared by players around the world. Sign in on TONE3000, pick a cabinet, and it loads straight "
                   "into the pedal.", 15.0f, 1.35f, Color(226, 218, 200), ALIGN_CENTER);
+        if (fT3k.phase() == T3K::Link::kFailed)
+            paragraph(s, b.x + 34.0f, kSplashGo.y - 38.0f, b.w - 68.0f, fT3k.message(), 12.5f, 1.2f, Color(240, 170, 140), ALIGN_CENTER);
         button(s, kSplashGo, "CONTINUE", true);
         label(s, cx, kSplashLink.y + kSplashLink.h / 2, "Powered by TONE3000  \xC2\xB7  tone3000.com", 12.5f,
               Color(200, 182, 148, 0.9f), ALIGN_CENTER, kSplashLink.w);

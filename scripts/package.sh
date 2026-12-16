@@ -26,6 +26,11 @@ rm -rf "$OUT" && mkdir -p "$OUT"
 cp -R bin/bass-prism.vst3 "$OUT/"
 cp -R bin/bass-prism.clap "$OUT/"
 if [ "$1" = macos ]; then
+    # every plugin carries Bass Prism Link inside, so it also works when it is copied by hand
+    for p in vst3 clap; do
+        mkdir -p "$OUT/bass-prism.$p/Contents/Resources"
+        cp -R "bin/Bass Prism Link.app" "$OUT/bass-prism.$p/Contents/Resources/"
+    done
     # free "ad-hoc" signature: lets Apple Silicon Macs load the plugin (this is not Apple notarisation)
     codesign --force --deep --sign - "$OUT/bass-prism.vst3" "$OUT/bass-prism.clap"
     # must work on both Intel (x86_64) and Apple Silicon (arm64) Macs
