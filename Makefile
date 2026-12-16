@@ -1,8 +1,9 @@
 #!/usr/bin/make -f
 # Build everything: run "make" in this folder. The plugins appear in bin/.
+# (Bass Prism Link comes first: on Windows it is built into the plugin)
 all: dgl
-	$(MAKE) -C plugins/bass-prism
 	$(MAKE) -C tools/bass-prism-link
+	$(MAKE) -C plugins/bass-prism
 
 # Bass Prism Link (Windows and Mac): brings TONE3000 sign-ins back from the web browser
 link:

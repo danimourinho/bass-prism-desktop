@@ -98,6 +98,35 @@ jobs:
           if (Test-Path $clap) { Write-Error "CLAP left behind"; exit 1 }
           if (Test-Path "Registry::HKEY_LOCAL_MACHINE\Software\Classes\bassprism") { Write-Error "bassprism:// link left behind"; exit 1 }
           Write-Host "uninstalled OK: nothing left behind"
+      - name: Test the installer with other folders (pick, move, uninstall)
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\Bass-Prism-*-Setup.exe | Select-Object -First 1).FullName
+          $quiet = '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          function Need($ok, $what) { if (-not $ok) { Write-Error $what; exit 1 }; Write-Host "OK: $what" }
+          $bin = "bass-prism.vst3\Contents\x86_64-win\bass-prism.vst3"
+          $std = "$env:CommonProgramFiles\VST3"
+          Start-Process $setup -ArgumentList $quiet -Wait
+          Need (Test-Path "$std\$bin") "first in the standard folder"
+          Start-Process $setup -ArgumentList ($quiet + '"/VST3DIR=C:\My Plugins\VST3"' + '"/CLAPDIR=C:\My Plugins\CLAP"') -Wait
+          Need (Test-Path "C:\My Plugins\VST3\$bin") "VST3 in the picked folder"
+          Need (Test-Path "C:\My Plugins\CLAP\bass-prism.clap") "CLAP in the picked folder"
+          Need (-not (Test-Path "$std\bass-prism.vst3")) "the old VST3 copy is gone"
+          Need (-not (Test-Path "$env:CommonProgramFiles\CLAP\bass-prism.clap")) "the old CLAP copy is gone"
+          Remove-Item "C:\My Plugins\CLAP\bass-prism.clap"
+          Start-Process $setup -ArgumentList $quiet -Wait
+          Need (Test-Path "C:\My Plugins\CLAP\bass-prism.clap") "an update remembers the picked folder"
+          Need (-not (Test-Path "$std\bass-prism.vst3")) "an update does not go back to the standard folder"
+          $unins = Get-ChildItem "$env:ProgramFiles\HLG Audio Labs\Bass Prism\unins*.exe" | Select-Object -First 1
+          Start-Process $unins.FullName -ArgumentList $quiet -Wait
+          Start-Sleep -Seconds 3
+          Need (-not (Test-Path "C:\My Plugins\VST3\bass-prism.vst3")) "VST3 uninstalled from the picked folder"
+          Need (-not (Test-Path "C:\My Plugins\CLAP\bass-prism.clap")) "CLAP uninstalled from the picked folder"
+      - name: Build the self set-up test
+        run: sh tests/tone3000/link-setup-win.sh
+      - name: TONE3000 link without the installer (the pedal sets it up by itself)
+        shell: pwsh
+        run: ./tests/tone3000/link-setup-win.ps1
       - uses: actions/upload-artifact@v5
         with:
           name: Bass-Prism-Windows-Installer
@@ -131,6 +160,11 @@ jobs:
         run: make check TEST_FLAGS="-static -msse2 -mfpmath=sse"
       - name: Package
         run: sh scripts/package.sh windows32
+      - name: Build the self set-up test
+        run: sh tests/tone3000/link-setup-win.sh
+      - name: TONE3000 link without the installer (the pedal sets it up by itself)
+        shell: pwsh
+        run: ./tests/tone3000/link-setup-win.ps1
       - uses: actions/upload-artifact@v5
         with:
           name: Bass-Prism-Windows-32bit
@@ -158,6 +192,28 @@ jobs:
         with:
           name: Bass-Prism-macOS
           path: dist/Bass-Prism-macOS
+      - name: TONE3000 link inside the plugins (for plugins copied by hand)
+        run: |
+          for p in vst3 clap; do
+              APP="dist/Bass-Prism-macOS/bass-prism.$p/Contents/Resources/Bass Prism Link.app"
+              test -x "$APP/Contents/MacOS/bass-prism-link" || { echo "missing in $p"; exit 1; }
+              codesign --verify --deep --strict "dist/Bass-Prism-macOS/bass-prism.$p"
+              codesign --verify "$APP"
+          done
+          # a Mac where only the VST3 was copied by hand, by somebody whose unzip lost the program mark
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/VST3"
+          cp -R dist/Bass-Prism-macOS/bass-prism.vst3 "$HOME/Library/Audio/Plug-Ins/VST3/"
+          P="$HOME/Library/Audio/Plug-Ins/VST3/bass-prism.vst3/Contents"
+          chmod -x "$P/Resources/Bass Prism Link.app/Contents/MacOS/bass-prism-link"
+          c++ -std=c++17 -DT3K_TESTING '-DT3K_SITE="http://127.0.0.1:8791"' -dynamiclib tests/tone3000/link-setup-mac.cpp plugins/bass-prism/T3KLink.cpp -o "$P/MacOS/link-test"
+          echo 'extern "C" int test(); int main() { return test(); }' > build/m.cpp
+          c++ build/m.cpp "$P/MacOS/link-test" -o build/link-setup-mac
+          ./build/link-setup-mac
+          open "bassprism://callback?code=ci&state=ci_inside&tone_id=1" || true
+          sleep 5
+          DROP="$HOME/Library/Application Support/HLG Audio Labs/Bass Prism/TONE3000/inbox/ci_inside.url"
+          if [ -f "$DROP" ]; then echo "self set-up OK: $(cat "$DROP")"; rm -f "$DROP"; else echo "::warning::the link inside the plugin was not reached on the test machine"; fi
+          rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/bass-prism.vst3"
       - name: Make the installer (.pkg)
         run: sh scripts/make-mac-installer.sh
       - name: Test the installer (install, check, remove)
@@ -211,6 +267,8 @@ jobs:
           V="$RELEASE_VERSION"
           echo "$V" | grep -Eq '^[0-9]+(\.[0-9]+){1,2}$' || { echo "the version must look like 1.0 or 1.0.1"; exit 1; }
           mkdir -p release
+          # GitHub's storage loses the "this is a program" mark, which Bass Prism Link needs on a Mac
+          find artifacts/Bass-Prism-macOS -path '*/Contents/MacOS/*' -type f -exec chmod +x {} +
           cp artifacts/Bass-Prism-Windows-Installer/*.exe release/
           cp artifacts/Bass-Prism-macOS-Installer/*.pkg release/
           (cd artifacts && zip -qr "../release/Bass-Prism-$V-Linux-x64.zip" Bass-Prism-Linux-x64)
