@@ -3,18 +3,21 @@
 # Run on a Mac after "make" and "sh scripts/package.sh macos" (which signs the plugins for free, "ad-hoc").
 set -e
 cd "$(dirname "$0")/.."
-VERSION=1.2
+VERSION=1.3
 SRC=dist/Bass-Prism-macOS
 WORK=build/mac-installer
-rm -rf "$WORK" && mkdir -p "$WORK/vst3" "$WORK/clap" "$WORK/resources"
+rm -rf "$WORK" && mkdir -p "$WORK/vst3" "$WORK/clap" "$WORK/link" "$WORK/resources"
 cp -R "$SRC/bass-prism.vst3" "$WORK/vst3/"
 cp -R "$SRC/bass-prism.clap" "$WORK/clap/"
+cp -R "$SRC/Bass Prism Link.app" "$WORK/link/"
 
 # one small package per plugin format
-for fmt in vst3 clap; do
+# (plus Bass Prism Link, the little helper for the TONE3000 button)
+for fmt in vst3 clap link; do
     case $fmt in
         vst3) DEST=/Library/Audio/Plug-Ins/VST3 ;;
         clap) DEST=/Library/Audio/Plug-Ins/CLAP ;;
+        link) DEST="/Library/Application Support/HLG Audio Labs/Bass Prism" ;;
     esac
     # always install to the standard folder: never "move" the update to another copy found elsewhere
     pkgbuild --analyze --root "$WORK/$fmt" "$WORK/$fmt.plist"

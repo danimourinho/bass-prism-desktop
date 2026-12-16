@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Bass Prism Link</string>
+    <key>CFBundleDisplayName</key><string>Bass Prism Link</string>
+    <key>CFBundleIdentifier</key><string>com.hlg-audio-labs.bass-prism-link</string>
+    <key>CFBundleExecutable</key><string>bass-prism-link</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>VERSION</string>
+    <key>CFBundleShortVersionString</key><string>VERSION</string>
+    <key>LSMinimumSystemVersion</key><string>10.13</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHumanReadableCopyright</key><string>HLG Audio Labs. MIT licence.</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>Bass Prism TONE3000 sign-in</string>
+            <key>CFBundleURLSchemes</key><array><string>bassprism</string></array>
+        </dict>
+    </array>
+</dict>
+</plist>

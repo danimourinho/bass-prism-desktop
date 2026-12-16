@@ -2,6 +2,11 @@
 # Build everything: run "make" in this folder. The plugins appear in bin/.
 all: dgl
 	$(MAKE) -C plugins/bass-prism
+	$(MAKE) -C tools/bass-prism-link
+
+# Bass Prism Link (Windows and Mac): brings TONE3000 sign-ins back from the web browser
+link:
+	$(MAKE) -C tools/bass-prism-link
 
 # DPF's drawing library, used by the pedal face
 dgl:
@@ -10,10 +15,11 @@ dgl:
 clean:
 	$(MAKE) -C plugins/bass-prism clean
 	$(MAKE) -C dpf/dgl clean
+	$(MAKE) -C tools/bass-prism-link clean
 	rm -rf bin build
 
 # Sound check: proves the desktop plugin gives exactly the same output as the MOD version.
 check: all
 	sh tests/check-sound.sh
 
-.PHONY: all dgl clean check
+.PHONY: all dgl link clean check

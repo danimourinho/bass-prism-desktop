@@ -79,11 +79,24 @@ jobs:
           if (-not (Test-Path $clap)) { Write-Error "CLAP not installed"; exit 1 }
           Write-Host "installed OK: $vst3"
           Write-Host "installed OK: $clap"
+          # TONE3000 link: Windows must send bassprism:// addresses to Bass Prism Link, and it must drop them in the inbox
+          $cmd = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\bassprism\shell\open\command").'(default)'
+          if (-not $cmd) { Write-Error "bassprism:// link not set up"; exit 1 }
+          Write-Host "bassprism:// opens: $cmd"
+          $link = "$env:ProgramFiles\HLG Audio Labs\Bass Prism\bass-prism-link.exe"
+          Start-Process $link -ArgumentList '"bassprism://callback?code=ci&state=ci_check_1&tone_id=1"' -Wait
+          $drop = "$env:APPDATA\HLG Audio Labs\Bass Prism\TONE3000\inbox\ci_check_1.url"
+          if (-not (Test-Path $drop)) { Write-Error "Bass Prism Link did not drop the address"; exit 1 }
+          $got = Get-Content $drop -Raw
+          if ($got -ne "bassprism://callback?code=ci&state=ci_check_1&tone_id=1") { Write-Error "wrong address: $got"; exit 1 }
+          Remove-Item $drop
+          Write-Host "Bass Prism Link OK"
           $unins = Get-ChildItem "$env:ProgramFiles\HLG Audio Labs\Bass Prism\unins*.exe" | Select-Object -First 1
           Start-Process $unins.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
           Start-Sleep -Seconds 3
           if (Test-Path "$env:CommonProgramFiles\VST3\bass-prism.vst3") { Write-Error "VST3 folder left behind"; exit 1 }
           if (Test-Path $clap) { Write-Error "CLAP left behind"; exit 1 }
+          if (Test-Path "Registry::HKEY_LOCAL_MACHINE\Software\Classes\bassprism") { Write-Error "bassprism:// link left behind"; exit 1 }
           Write-Host "uninstalled OK: nothing left behind"
       - uses: actions/upload-artifact@v5
         with:
@@ -157,9 +170,23 @@ jobs:
               codesign --verify "$(dirname "$(dirname "$(dirname "$f")")")"
               echo "installed OK: $f"
           done
-          sudo rm -rf /Library/Audio/Plug-Ins/VST3/bass-prism.vst3 /Library/Audio/Plug-Ins/CLAP/bass-prism.clap
+          # TONE3000 link helper
+          APP="/Library/Application Support/HLG Audio Labs/Bass Prism/Bass Prism Link.app"
+          test -f "$APP/Contents/MacOS/bass-prism-link" || { echo "missing: Bass Prism Link"; exit 1; }
+          lipo "$APP/Contents/MacOS/bass-prism-link" -verify_arch x86_64 arm64
+          codesign --verify "$APP"
+          plutil -p "$APP/Contents/Info.plist" | grep -q bassprism || { echo "Bass Prism Link does not claim bassprism://"; exit 1; }
+          echo "installed OK: $APP"
+          # try the real thing: macOS opens the helper for a bassprism:// address (only a warning if the test machine cannot)
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
+          open "bassprism://callback?code=ci&state=ci_check_1&tone_id=1" || true
+          sleep 5
+          DROP="$HOME/Library/Application Support/HLG Audio Labs/Bass Prism/TONE3000/inbox/ci_check_1.url"
+          if [ -f "$DROP" ]; then echo "Bass Prism Link OK: $(cat "$DROP")"; rm -f "$DROP"; else echo "::warning::Bass Prism Link was not reached on the test machine"; fi
+          sudo rm -rf /Library/Audio/Plug-Ins/VST3/bass-prism.vst3 /Library/Audio/Plug-Ins/CLAP/bass-prism.clap "$APP"
           sudo pkgutil --forget com.hlg-audio-labs.bass-prism.vst3
           sudo pkgutil --forget com.hlg-audio-labs.bass-prism.clap
+          sudo pkgutil --forget com.hlg-audio-labs.bass-prism.link
       - uses: actions/upload-artifact@v5
         with:
           name: Bass-Prism-macOS-Installer
