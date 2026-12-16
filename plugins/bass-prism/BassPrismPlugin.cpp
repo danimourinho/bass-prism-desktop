@@ -676,7 +676,7 @@ protected:
     const char* getDescription() const override { return "Three-band parallel distortion for bass."; }
     const char* getMaker() const override { return DISTRHO_PLUGIN_BRAND; }
     const char* getLicense() const override { return "MIT"; }
-    uint32_t getVersion() const override { return d_version(1, 2, 0); } // = lv2:minorVersion 1, microVersion 2 (shown as 1.2)
+    uint32_t getVersion() const override { return d_version(1, 3, 0); } // shown as 1.3 (the sound is the same as MOD 1.2)
     int64_t getUniqueId() const override { return d_cconst('B', 'P', 'r', 'm'); }
 
     void initParameter(uint32_t index, Parameter& p) override
